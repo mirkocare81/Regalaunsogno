@@ -108,7 +108,7 @@
       ],
       "quantita_totale": 4,
       "totale": 28.0,
-      "stato": "Da preparare"
+      "stato": "Consegnato"
     },
     {
       "id": "ord_1798562530123",
@@ -149,7 +149,7 @@
       ],
       "quantita_totale": 5,
       "totale": 36.0,
-      "stato": "Da preparare"
+      "stato": "Pronto"
     },
     {
       "id": "ord_1798562176958",
