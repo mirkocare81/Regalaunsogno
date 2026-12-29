@@ -296,7 +296,10 @@ def normalizza_db(raw: Any) -> Dict[str, Any]:
         base["blocco_ordini"].update(raw["blocco_ordini"])
 
     if isinstance(raw.get("github"), dict):
-        base["github"].update(raw["github"])
+        gh_clean = dict(raw["github"])
+        gh_clean.pop("token", None)  # Mai salvare il token nel JSON
+        base["github"].update(gh_clean)
+    base["github"]["token"] = ""
     return base
 
 
@@ -339,7 +342,16 @@ def get_github_cfg(db: Dict[str, Any]) -> Dict[str, Any]:
     except Exception:
         secrets_gh = {}
 
-    token = (gh.get("token") or secrets_gh.get("token") or os.environ.get("GITHUB_TOKEN", "")).strip()
+    try:
+        session_token = str(st.session_state.get("github_token_runtime", "") or "").strip()
+    except Exception:
+        session_token = ""
+
+    token = (
+        session_token
+        or str(secrets_gh.get("token") or "").strip()
+        or os.environ.get("GITHUB_TOKEN", "").strip()
+    )
     owner = (gh.get("owner") or secrets_gh.get("owner") or "").strip()
     repo = (gh.get("repo") or secrets_gh.get("repo") or "").strip()
     path = (gh.get("path") or secrets_gh.get("path") or DB_FILE).strip()
@@ -497,6 +509,8 @@ def main() -> None:
         st.session_state["carrello"] = {}
     if "pagina_nav" not in st.session_state:
         st.session_state["pagina_nav"] = "🏡 Home"
+    if "github_token_runtime" not in st.session_state:
+        st.session_state["github_token_runtime"] = ""
 
     db: Dict[str, Any] = st.session_state["db"]
     ordini_all = db.get("ordini", [])
@@ -1033,9 +1047,9 @@ def main() -> None:
             g3, g4 = st.columns(2)
             gh["path"] = g3.text_input("Percorso file JSON", value=gh.get("path", DB_FILE))
             gh["branch"] = g4.text_input("Branch", value=gh.get("branch", "main"))
-            gh["token"] = st.text_input(
-                "GitHub Token (opzionale se già in st.secrets)",
-                value=gh.get("token", ""),
+            st.session_state["github_token_runtime"] = st.text_input(
+                "GitHub Token (solo in memoria per la sessione; consigliato st.secrets)",
+                value=st.session_state.get("github_token_runtime", ""),
                 type="password",
             )
 
