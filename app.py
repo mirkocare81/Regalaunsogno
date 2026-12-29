@@ -21,6 +21,7 @@ PHOTOS_DIR = "product_photos"
 DEFAULT_PIN = "1234"
 AUTO_SYNC_INTERVAL_SEC = 600  # 10 minuti
 STATI_ORDINE = ["Da preparare", "Pronto", "Consegnato"]
+NAV_OPTIONS = ["🏡 Home", "🧺 Ordina", "🔐 Pannello Admin"]
 
 DEFAULT_PRODOTTI = [
     {"id": "p1", "nome": "Frollini al burro", "categoria": "Biscotti", "prezzo": 6.0, "scorte": 30, "attivo": True, "su_richiesta": False, "foto_path": ""},
@@ -507,21 +508,21 @@ def main() -> None:
         st.session_state["admin_auth"] = False
     if "carrello" not in st.session_state:
         st.session_state["carrello"] = {}
-    if "pagina_target" not in st.session_state:
-        st.session_state["pagina_target"] = "🏡 Home"
+    if "pagina_nav" not in st.session_state:
+        st.session_state["pagina_nav"] = "🏡 Home"
     if "github_token_runtime" not in st.session_state:
         st.session_state["github_token_runtime"] = ""
 
-    # Sincronizza la radio prima di istanziare il widget per evitare StreamlitWidgetAlreadyInstantiatedError
-    if st.session_state.get("pagina_nav") != st.session_state["pagina_target"]:
-        st.session_state["pagina_nav"] = st.session_state["pagina_target"]
+    # Navigazione one-shot: consumata solo quando un bottone chiede un cambio pagina
+    pending_nav = st.session_state.pop("pending_nav", None)
+    if pending_nav in NAV_OPTIONS:
+        st.session_state["pagina_nav"] = pending_nav
 
     pagina = st.sidebar.radio(
         "Dispensa & Menu",
-        ["🏡 Home", "🧺 Ordina", "🔐 Pannello Admin"],
+        NAV_OPTIONS,
         key="pagina_nav",
     )
-    st.session_state["pagina_target"] = pagina
 
     db: Dict[str, Any] = st.session_state["db"]
     ordini_all = db.get("ordini", [])
@@ -553,7 +554,7 @@ def main() -> None:
             st.warning(f"⛔ {msg_blocco}")
 
         if st.button("🧺 Vai al banco degli ordini", type="primary"):
-            st.session_state["pagina_target"] = "🧺 Ordina"
+            st.session_state["pending_nav"] = "🧺 Ordina"
             st.rerun()
 
         st.markdown(
@@ -590,7 +591,6 @@ def main() -> None:
         if ordini_bloccati:
             st.warning(f"⛔ {msg_blocco}")
 
-        # Solo dati personali in testa all'ordine (senza riepilogo né bottone conferma qui)
         with st.container(border=True):
             st.subheader("📝 Dati per la consegna (una sola volta per l'ordine)")
             d1, d2 = st.columns(2)
@@ -653,7 +653,6 @@ def main() -> None:
                                 st.session_state["carrello"][prod["id"]] = int(nuova_qty)
                             st.rerun()
 
-        # Riepilogo e bottone di conferma ordine a fondo pagina
         st.divider()
         with st.container(border=True):
             st.subheader("🧾 Riepilogo e conferma ordine")
