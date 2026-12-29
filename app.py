@@ -96,7 +96,7 @@ def applica_stile_cucina_antica() -> None:
             border: 1px solid var(--bordo);
             border-left: 6px solid var(--cannella);
             border-radius: 16px;
-            padding: 28px 32px;
+            padding: 26px 30px;
             margin-bottom: 18px;
             box-shadow: 0 6px 20px rgba(86, 68, 55, 0.06);
         }
@@ -112,14 +112,14 @@ def applica_stile_cucina_antica() -> None:
 
         .titolo-dispensa {
             font-family: 'Fraunces', Georgia, serif;
-            font-size: 2.35rem;
+            font-size: 2.3rem;
             line-height: 1.15;
             color: var(--tortora);
             margin: 0 0 10px 0;
         }
 
         .sottotitolo-dispensa {
-            font-size: 1.05rem;
+            font-size: 1.04rem;
             color: #54463D;
             margin: 0;
             max-width: 72ch;
@@ -129,7 +129,7 @@ def applica_stile_cucina_antica() -> None:
             background-color: #FAF6F0;
             border: 1px solid var(--bordo);
             border-radius: 14px;
-            padding: 22px 24px;
+            padding: 20px 22px;
             margin-top: 8px;
             margin-bottom: 16px;
         }
@@ -144,14 +144,14 @@ def applica_stile_cucina_antica() -> None:
 
         .card-impatto .valore {
             font-family: 'Fraunces', Georgia, serif;
-            font-size: 1.55rem;
+            font-size: 1.5rem;
             font-weight: 700;
             color: var(--cannella);
             margin: 4px 0;
         }
 
         .card-impatto .etichetta {
-            font-size: 0.82rem;
+            font-size: 0.8rem;
             text-transform: uppercase;
             letter-spacing: 0.06em;
             color: var(--tortora-chiaro);
@@ -168,15 +168,29 @@ def applica_stile_cucina_antica() -> None:
             border: 1px solid var(--bordo);
             border-radius: 12px;
             padding: 14px 16px;
+            min-height: 108px;
+            height: 100%;
         }
 
         [data-testid="stMetricLabel"] {
             color: var(--tortora-chiaro) !important;
+            white-space: normal !important;
         }
 
         [data-testid="stMetricValue"] {
             color: var(--tortora) !important;
             font-family: 'Fraunces', Georgia, serif !important;
+            font-size: clamp(1.35rem, 2.2vw, 1.85rem) !important;
+        }
+
+        [data-testid="stMetricDelta"],
+        [data-testid="stMetricDelta"] > div {
+            white-space: normal !important;
+            overflow: visible !important;
+            text-overflow: clip !important;
+            line-height: 1.25 !important;
+            word-break: break-word;
+            font-size: 0.84rem !important;
         }
 
         .stButton > button[kind="primary"] {
@@ -184,11 +198,40 @@ def applica_stile_cucina_antica() -> None:
             border-color: var(--cannella) !important;
             color: #FFF9F2 !important;
             border-radius: 10px;
+            min-height: 44px;
         }
 
         .stButton > button {
             border-radius: 10px;
             border-color: var(--bordo);
+            min-height: 42px;
+        }
+
+        @media (max-width: 768px) {
+            .block-container {
+                padding-left: 0.9rem !important;
+                padding-right: 0.9rem !important;
+                padding-top: 1.1rem !important;
+            }
+            .hero-dispensa {
+                padding: 18px 18px;
+                border-radius: 12px;
+            }
+            .titolo-dispensa {
+                font-size: 1.75rem;
+            }
+            .box-causa, .card-impatto {
+                padding: 14px 16px;
+                margin-bottom: 10px;
+            }
+            [data-testid="stMetric"] {
+                padding: 11px 12px;
+                min-height: auto;
+                margin-bottom: 8px;
+            }
+            [data-testid="stHorizontalBlock"] {
+                gap: 0.65rem !important;
+            }
         }
         </style>
         """,
@@ -529,6 +572,23 @@ def genera_pdf_ordini(ordini: List[Dict[str, Any]], titolo_filtro: str) -> bytes
     return buf.getvalue()
 
 
+@st.dialog("✅ Ordine confermato!")
+def popup_ordine_confermato(info: Dict[str, Any]) -> None:
+    st.markdown(
+        f"Grazie **{html.escape(str(info.get('cliente', '')))}**, il tuo ordine è stato registrato con successo."
+    )
+    voci = info.get("voci") or []
+    if voci:
+        st.markdown("**Articoli ordinati:**")
+        st.markdown("\n".join(f"- {v}" for v in voci))
+    st.markdown(
+        f"**Totale:** € {float(info.get('totale', 0.0)):.2f} · **Articoli:** {int(info.get('pezzi', 0))}"
+    )
+    if st.button("Chiudi", type="primary", use_container_width=True):
+        st.session_state["popup_ordine"] = None
+        st.rerun()
+
+
 def main() -> None:
     st.set_page_config(page_title=APP_TITLE, page_icon="🫙", layout="wide")
     applica_stile_cucina_antica()
@@ -540,6 +600,10 @@ def main() -> None:
         st.session_state["admin_auth"] = False
     if "carrello" not in st.session_state:
         st.session_state["carrello"] = {}
+    if "cart_reset_seq" not in st.session_state:
+        st.session_state["cart_reset_seq"] = 0
+    if "popup_ordine" not in st.session_state:
+        st.session_state["popup_ordine"] = None
     if "pagina_nav" not in st.session_state:
         st.session_state["pagina_nav"] = "🏡 Home"
     if "github_token_runtime" not in st.session_state:
@@ -555,6 +619,9 @@ def main() -> None:
         key="pagina_nav",
     )
 
+    if st.session_state.get("popup_ordine"):
+        popup_ordine_confermato(st.session_state["popup_ordine"])
+
     db: Dict[str, Any] = st.session_state["db"]
     ordini_all = db.get("ordini", [])
     totale_raccolto = sum(float(o.get("totale", 0.0)) for o in ordini_all)
@@ -564,7 +631,11 @@ def main() -> None:
     stimato_beneficenza = totale_raccolto * (quota_pct / 100.0)
 
     c1, c2, c3 = st.columns(3)
-    c1.metric("🫙 Valore raccolto", f"€ {totale_raccolto:.2f}", f"Stimato devoluto ({quota_pct:.0f}%): € {stimato_beneficenza:.2f}")
+    c1.metric(
+        "🫙 Valore raccolto",
+        f"€ {totale_raccolto:.2f}",
+        f"Devoluto ({quota_pct:.0f}%): € {stimato_beneficenza:.2f}",
+    )
     c2.metric("🌾 Articoli ordinati", pezzi_totali)
     c3.metric("📜 Ordini ricevuti", len(ordini_all))
 
@@ -642,6 +713,8 @@ def main() -> None:
             else [p for p in prodotti_attivi if p.get("categoria") == cat_scelta]
         )
 
+        reset_seq = int(st.session_state["cart_reset_seq"])
+
         if not filtrati:
             st.info("Nessun articolo disponibile in questa categoria al momento.")
         else:
@@ -674,7 +747,7 @@ def main() -> None:
                             min_value=0,
                             max_value=max_q,
                             value=qty_attuale,
-                            key=f"cart_{prod['id']}",
+                            key=f"cart_{reset_seq}_{prod['id']}",
                             disabled=ordini_bloccati,
                         )
                         if nuova_qty != qty_attuale:
@@ -743,6 +816,17 @@ def main() -> None:
                             if not bool(prod.get("su_richiesta", False)):
                                 prod["scorte"] = max(0, int(prod["scorte"]) - r["quantita"])
 
+                        articoli_salvati = [
+                            {
+                                "prodotto_id": r["id"],
+                                "nome": r["nome"],
+                                "categoria": r["categoria"],
+                                "prezzo": r["prezzo"],
+                                "quantita": r["quantita"],
+                                "su_richiesta": r["su_richiesta"],
+                            }
+                            for r in righe_carrello
+                        ]
                         nuovo_ordine = {
                             "id": f"ord_{int(time.time() * 1000)}",
                             "data": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
@@ -751,29 +835,31 @@ def main() -> None:
                             "indirizzo": indirizzo.strip(),
                             "note": note.strip(),
                             "categorie": sorted({r["categoria"] for r in righe_carrello}),
-                            "articoli": [
-                                {
-                                    "prodotto_id": r["id"],
-                                    "nome": r["nome"],
-                                    "categoria": r["categoria"],
-                                    "prezzo": r["prezzo"],
-                                    "quantita": r["quantita"],
-                                    "su_richiesta": r["su_richiesta"],
-                                }
-                                for r in righe_carrello
-                            ],
+                            "articoli": articoli_salvati,
                             "quantita_totale": pezzi_carrello,
                             "totale": totale_carrello,
                             "stato": "Da preparare",
                         }
                         db["ordini"].insert(0, nuovo_ordine)
                         salva_db_locale(db)
+
+                        voci_popup = [
+                            f"{a['quantita']}× {a['nome']}" + (" (su richiesta)" if a.get("su_richiesta") else "")
+                            for a in articoli_salvati
+                        ]
+                        st.session_state["popup_ordine"] = {
+                            "cliente": cliente.strip(),
+                            "voci": voci_popup,
+                            "totale": totale_carrello,
+                            "pezzi": pezzi_carrello,
+                        }
                         st.session_state["carrello"] = {}
-                        st.success(f"Grazie {cliente.strip()}! Ordine registrato per € {totale_carrello:.2f}.")
+                        st.session_state["cart_reset_seq"] = reset_seq + 1
                         st.rerun()
 
             if col_svuota.button("🗑️ Svuota selezione", use_container_width=True, disabled=ordini_bloccati):
                 st.session_state["carrello"] = {}
+                st.session_state["cart_reset_seq"] = reset_seq + 1
                 st.rerun()
 
     else:
