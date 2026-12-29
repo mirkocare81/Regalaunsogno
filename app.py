@@ -2,6 +2,7 @@ import base64
 import io
 import json
 import os
+import re
 import threading
 import time
 from datetime import datetime
@@ -16,16 +17,17 @@ from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, Tabl
 
 APP_TITLE = "Regaliamo un sogno!"
 DB_FILE = "database_ordini.json"
+PHOTOS_DIR = "product_photos"
 DEFAULT_PIN = "1234"
 AUTO_SYNC_INTERVAL_SEC = 600  # 10 minuti
 STATI_ORDINE = ["Da preparare", "Pronto", "Consegnato"]
 
 DEFAULT_PRODOTTI = [
-    {"id": "p1", "nome": "Frollini al burro", "categoria": "Biscotti", "prezzo": 6.0, "scorte": 30, "attivo": True},
-    {"id": "p2", "nome": "Cantucci alle mandorle", "categoria": "Biscotti", "prezzo": 7.0, "scorte": 25, "attivo": True},
-    {"id": "p3", "nome": "Giardiniera della casa", "categoria": "Giardiniere", "prezzo": 8.0, "scorte": 20, "attivo": True},
-    {"id": "p4", "nome": "Marmellata di arance", "categoria": "Marmellate", "prezzo": 6.5, "scorte": 24, "attivo": True},
-    {"id": "p5", "nome": "Confettura di fragole", "categoria": "Marmellate", "prezzo": 6.5, "scorte": 20, "attivo": True},
+    {"id": "p1", "nome": "Frollini al burro", "categoria": "Biscotti", "prezzo": 6.0, "scorte": 30, "attivo": True, "foto_path": ""},
+    {"id": "p2", "nome": "Cantucci alle mandorle", "categoria": "Biscotti", "prezzo": 7.0, "scorte": 25, "attivo": True, "foto_path": ""},
+    {"id": "p3", "nome": "Giardiniera della casa", "categoria": "Giardiniere", "prezzo": 8.0, "scorte": 20, "attivo": True, "foto_path": ""},
+    {"id": "p4", "nome": "Marmellata di arance", "categoria": "Marmellate", "prezzo": 6.5, "scorte": 24, "attivo": True, "foto_path": ""},
+    {"id": "p5", "nome": "Confettura di fragole", "categoria": "Marmellate", "prezzo": 6.5, "scorte": 20, "attivo": True, "foto_path": ""},
 ]
 
 _SYNC_LOCK = threading.Lock()
@@ -54,9 +56,7 @@ def stato_iniziale() -> Dict[str, Any]:
 
 def normalizza_stato_ordine(stato: Any) -> str:
     s = str(stato or "").strip()
-    if s in STATI_ORDINE:
-        return s
-    return "Da preparare"
+    return s if s in STATI_ORDINE else "Da preparare"
 
 
 def normalizza_db(raw: Any) -> Dict[str, Any]:
@@ -64,16 +64,30 @@ def normalizza_db(raw: Any) -> Dict[str, Any]:
     if not isinstance(raw, dict):
         return base
     base["admin_pin"] = str(raw.get("admin_pin") or DEFAULT_PIN)
+
     if isinstance(raw.get("prodotti"), list):
-        base["prodotti"] = raw["prodotti"]
+        prods = []
+        for p in raw["prodotti"]:
+            if isinstance(p, dict):
+                item = dict(p)
+                item.setdefault("foto_path", "")
+                item.setdefault("attivo", True)
+                prods.append(item)
+        base["prodotti"] = prods
+
     if isinstance(raw.get("ordini"), list):
         ordini_puliti = []
         for o in raw["ordini"]:
             if isinstance(o, dict):
                 item = dict(o)
                 item["stato"] = normalizza_stato_ordine(item.get("stato"))
+                item.setdefault("telefono", "")
+                item.setdefault("indirizzo", "")
+                item.setdefault("note", "")
+                item.setdefault("articoli", [])
                 ordini_puliti.append(item)
         base["ordini"] = ordini_puliti
+
     if isinstance(raw.get("github"), dict):
         base["github"].update(raw["github"])
     return base
@@ -94,20 +108,31 @@ def salva_db_locale(db: Dict[str, Any]) -> None:
         json.dump(normalizza_db(db), f, ensure_ascii=False, indent=2)
 
 
+def salva_foto_prodotto(prod_id: str, uploaded_file: Any) -> Optional[str]:
+    if uploaded_file is None:
+        return None
+    os.makedirs(PHOTOS_DIR, exist_ok=True)
+    ext = os.path.splitext(uploaded_file.name or "")[1].lower()
+    if ext not in {".png", ".jpg", ".jpeg", ".webp"}:
+        ext = ".jpg"
+    safe_id = re.sub(r"[^a-zA-Z0-9_-]+", "_", prod_id)
+    dest_path = os.path.join(PHOTOS_DIR, f"{safe_id}{ext}")
+    uploaded_file.seek(0)
+    with open(dest_path, "wb") as f:
+        f.write(uploaded_file.getbuffer())
+    return dest_path
+
+
 def get_github_cfg(db: Dict[str, Any]) -> Dict[str, Any]:
     gh = dict(db.get("github", {}))
-    secrets_gh = {}
+    secrets_gh: Dict[str, Any] = {}
     try:
         if "github_sync" in st.secrets:
             secrets_gh = dict(st.secrets["github_sync"])
     except Exception:
         secrets_gh = {}
 
-    token = (
-        gh.get("token")
-        or secrets_gh.get("token")
-        or os.environ.get("GITHUB_TOKEN", "")
-    ).strip()
+    token = (gh.get("token") or secrets_gh.get("token") or os.environ.get("GITHUB_TOKEN", "")).strip()
     owner = (gh.get("owner") or secrets_gh.get("owner") or "").strip()
     repo = (gh.get("repo") or secrets_gh.get("repo") or "").strip()
     path = (gh.get("path") or secrets_gh.get("path") or DB_FILE).strip()
@@ -201,45 +226,49 @@ def avvia_worker_sync_automatico() -> bool:
 
 def genera_pdf_ordini(ordini: List[Dict[str, Any]], titolo_filtro: str) -> bytes:
     buf = io.BytesIO()
-    doc = SimpleDocTemplate(buf, pagesize=A4, rightMargin=28, leftMargin=28, topMargin=32, bottomMargin=28)
+    doc = SimpleDocTemplate(buf, pagesize=A4, rightMargin=24, leftMargin=24, topMargin=30, bottomMargin=24)
     styles = getSampleStyleSheet()
     story = [
         Paragraph(f"<b>{APP_TITLE}</b> — Lista Ordini ({titolo_filtro})", styles["Title"]),
         Paragraph(f"Generato il: {datetime.now().strftime('%d/%m/%Y %H:%M')}", styles["Normal"]),
-        Spacer(1, 12),
+        Spacer(1, 10),
     ]
 
     totale_euro = sum(float(o.get("totale", 0.0)) for o in ordini)
-    totale_pezzi = sum(int(o.get("quantita", 0)) for o in ordini)
+    totale_pezzi = sum(int(o.get("quantita_totale", o.get("quantita", 0))) for o in ordini)
     story.append(
         Paragraph(
             f"<b>Riepilogo:</b> {len(ordini)} ordini · {totale_pezzi} articoli · <b>Totale: € {totale_euro:.2f}</b>",
             styles["Normal"],
         )
     )
-    story.append(Spacer(1, 12))
+    story.append(Spacer(1, 10))
 
-    righe = [["Data", "Cliente", "Prodotto", "Cat.", "Qtà", "Totale", "Stato"]]
+    righe = [["Data", "Cliente", "Telefono", "Indirizzo", "Articoli", "Totale", "Stato"]]
     for o in ordini:
+        articoli_txt = ", ".join(
+            f"{a.get('quantita', 0)}× {a.get('nome', '')}" for a in o.get("articoli", [])
+        ) or str(o.get("prodotto", ""))
         righe.append([
             str(o.get("data", ""))[:16],
             str(o.get("cliente", "")),
-            str(o.get("prodotto", "")),
-            str(o.get("categoria", "")),
-            str(o.get("quantita", 0)),
+            str(o.get("telefono", "")),
+            str(o.get("indirizzo", "")),
+            articoli_txt,
             f"€ {float(o.get('totale', 0.0)):.2f}",
             normalizza_stato_ordine(o.get("stato")),
         ])
 
-    tab = Table(righe, repeatRows=1)
+    tab = Table(righe, repeatRows=1, colWidths=[68, 72, 62, 92, 115, 52, 58])
     tab.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1f4e5f")),
         ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
         ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-        ("FONTSIZE", (0, 0), (-1, -1), 8.5),
+        ("FONTSIZE", (0, 0), (-1, -1), 7.5),
         ("GRID", (0, 0), (-1, -1), 0.4, colors.grey),
         ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f4f7f8")]),
-        ("ALIGN", (4, 1), (5, -1), "RIGHT"),
+        ("ALIGN", (5, 1), (5, -1), "RIGHT"),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
     ]))
     story.append(tab)
     doc.build(story)
@@ -254,12 +283,13 @@ def main() -> None:
         st.session_state["db"] = carica_db_locale()
     if "admin_auth" not in st.session_state:
         st.session_state["admin_auth"] = False
+    if "carrello" not in st.session_state:
+        st.session_state["carrello"] = {}  # {prod_id: qty}
 
     db: Dict[str, Any] = st.session_state["db"]
-
     ordini_all = db.get("ordini", [])
     totale_raccolto = sum(float(o.get("totale", 0.0)) for o in ordini_all)
-    pezzi_totali = sum(int(o.get("quantita", 0)) for o in ordini_all)
+    pezzi_totali = sum(int(o.get("quantita_totale", o.get("quantita", 0))) for o in ordini_all)
 
     st.title(f"🎁 {APP_TITLE}")
     st.caption("Biscotti, giardiniera e marmellate fatte in casa per beneficenza")
@@ -273,10 +303,102 @@ def main() -> None:
 
     pagina = st.sidebar.radio(
         "Navigazione",
-        ["🏠 Home & Ordina", "📋 Lista Ordini & PDF", "🔐 Pannello Admin"],
+        ["🏠 Home & Ordina", "🔐 Pannello Admin"],
     )
 
     if pagina == "🏠 Home & Ordina":
+        # Dati personali inseriti una sola volta in testa all'ordine
+        with st.container(border=True):
+            st.subheader("📝 Dati per la consegna (una sola volta per l'ordine)")
+            d1, d2 = st.columns(2)
+            cliente = d1.text_input("Nome e cognome *", key="ordine_cliente")
+            telefono = d2.text_input("Telefono *", key="ordine_telefono")
+            indirizzo = st.text_input("Indirizzo di consegna *", key="ordine_indirizzo")
+            note = st.text_area("Note (opzionale)", height=68, key="ordine_note")
+
+            carrello: Dict[str, int] = st.session_state["carrello"]
+            prodotti_by_id = {p["id"]: p for p in db["prodotti"]}
+            righe_carrello = []
+            totale_carrello = 0.0
+            pezzi_carrello = 0
+
+            for pid, qty in list(carrello.items()):
+                prod = prodotti_by_id.get(pid)
+                if not prod or qty <= 0:
+                    continue
+                sub = float(prod["prezzo"]) * int(qty)
+                totale_carrello += sub
+                pezzi_carrello += int(qty)
+                righe_carrello.append({
+                    "id": pid,
+                    "nome": prod["nome"],
+                    "categoria": prod["categoria"],
+                    "prezzo": float(prod["prezzo"]),
+                    "quantita": int(qty),
+                    "subtotale": sub,
+                })
+
+            if righe_carrello:
+                st.markdown("**Riepilogo articoli nel tuo ordine:**")
+                for r in righe_carrello:
+                    st.write(f"• {r['quantita']}× {r['nome']} ({r['categoria']}) — € {r['subtotale']:.2f}")
+                st.markdown(f"**Totale ordine: € {totale_carrello:.2f}** ({pezzi_carrello} articoli)")
+            else:
+                st.info("Seleziona le quantità nei box prodotti qui sotto per comporre l'ordine.")
+
+            col_inv, col_svuota = st.columns([2, 1])
+            if col_inv.button("✅ Conferma ordine completo", type="primary", use_container_width=True):
+                if not cliente.strip() or not telefono.strip() or not indirizzo.strip():
+                    st.error("Compila Nome, Telefono e Indirizzo di consegna.")
+                elif not righe_carrello:
+                    st.error("Aggiungi almeno un articolo all'ordine.")
+                else:
+                    # Verifica scorte residue prima di confermare
+                    scorte_ok = True
+                    for r in righe_carrello:
+                        prod = prodotti_by_id[r["id"]]
+                        if r["quantita"] > int(prod.get("scorte", 0)):
+                            st.error(f"Scorte insufficienti per {prod['nome']}.")
+                            scorte_ok = False
+                    if scorte_ok:
+                        for r in righe_carrello:
+                            prod = prodotti_by_id[r["id"]]
+                            prod["scorte"] = int(prod["scorte"]) - r["quantita"]
+
+                        nuovo_ordine = {
+                            "id": f"ord_{int(time.time() * 1000)}",
+                            "data": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                            "cliente": cliente.strip(),
+                            "telefono": telefono.strip(),
+                            "indirizzo": indirizzo.strip(),
+                            "note": note.strip(),
+                            "categorie": sorted({r["categoria"] for r in righe_carrello}),
+                            "articoli": [
+                                {
+                                    "prodotto_id": r["id"],
+                                    "nome": r["nome"],
+                                    "categoria": r["categoria"],
+                                    "prezzo": r["prezzo"],
+                                    "quantita": r["quantita"],
+                                }
+                                for r in righe_carrello
+                            ],
+                            "quantita_totale": pezzi_carrello,
+                            "totale": totale_carrello,
+                            "stato": "Da preparare",
+                        }
+                        db["ordini"].insert(0, nuovo_ordine)
+                        salva_db_locale(db)
+                        st.session_state["carrello"] = {}
+                        st.success(f"Grazie {cliente.strip()}! Ordine registrato per € {totale_carrello:.2f}.")
+                        st.rerun()
+
+            if col_svuota.button("🗑️ Svuota selezione", use_container_width=True):
+                st.session_state["carrello"] = {}
+                st.rerun()
+
+        st.divider()
+
         prodotti_attivi = [p for p in db["prodotti"] if p.get("attivo", True)]
         categorie = ["Tutte"] + sorted({p.get("categoria", "Altro") for p in prodotti_attivi})
         cat_scelta = st.selectbox("Filtra per categoria", categorie)
@@ -295,6 +417,12 @@ def main() -> None:
         for idx, prod in enumerate(filtrati):
             with cols[idx % 3]:
                 with st.container(border=True):
+                    foto = prod.get("foto_path", "")
+                    if foto and os.path.exists(foto):
+                        st.image(foto, use_container_width=True)
+                    else:
+                        st.caption("📷 Foto non ancora caricata")
+
                     st.subheader(prod["nome"])
                     st.caption(f"Categoria: {prod['categoria']} · Disponibili: {prod['scorte']}")
                     st.markdown(f"**€ {float(prod['prezzo']):.2f}**")
@@ -304,80 +432,21 @@ def main() -> None:
                         st.warning("Esaurito")
                         continue
 
-                    qta = st.number_input(
-                        "Quantità",
-                        min_value=1,
+                    qty_attuale = int(st.session_state["carrello"].get(prod["id"], 0))
+                    qty_attuale = min(qty_attuale, max_q)
+                    nuova_qty = st.number_input(
+                        "Quantità nell'ordine",
+                        min_value=0,
                         max_value=max_q,
-                        value=1,
-                        key=f"qta_{prod['id']}",
+                        value=qty_attuale,
+                        key=f"cart_{prod['id']}",
                     )
-                    cliente = st.text_input("Tuo nome", key=f"cli_{prod['id']}")
-                    contatto = st.text_input("Telefono o nota (opzionale)", key=f"note_{prod['id']}")
-
-                    if st.button("Conferma ordine", key=f"btn_{prod['id']}", use_container_width=True):
-                        if not cliente.strip():
-                            st.error("Inserisci il tuo nome per confermare l'ordine.")
+                    if nuova_qty != qty_attuale:
+                        if nuova_qty == 0:
+                            st.session_state["carrello"].pop(prod["id"], None)
                         else:
-                            totale = float(prod["prezzo"]) * int(qta)
-                            nuovo_ordine = {
-                                "id": f"ord_{int(time.time() * 1000)}",
-                                "data": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-                                "cliente": cliente.strip(),
-                                "contatto": contatto.strip(),
-                                "prodotto_id": prod["id"],
-                                "prodotto": prod["nome"],
-                                "categoria": prod["categoria"],
-                                "quantita": int(qta),
-                                "totale": totale,
-                                "stato": "Da preparare",
-                            }
-                            prod["scorte"] = max_q - int(qta)
-                            db["ordini"].insert(0, nuovo_ordine)
-                            salva_db_locale(db)
-                            st.success(f"Grazie {cliente.strip()}! Ordine registrato (€ {totale:.2f}).")
-                            st.rerun()
-
-    elif pagina == "📋 Lista Ordini & PDF":
-        st.subheader("Ordini ricevuti")
-        if not ordini_all:
-            st.info("Non ci sono ancora ordini registrati.")
-            return
-
-        categorie_ord = ["Tutte"] + sorted({o.get("categoria", "") for o in ordini_all if o.get("categoria")})
-        stati_ord = ["Tutti"] + STATI_ORDINE
-
-        f1, f2, f3 = st.columns(3)
-        f_cat = f1.selectbox("Categoria", categorie_ord)
-        f_stato = f2.selectbox("Stato", stati_ord)
-        f_cli = f3.text_input("Cerca cliente").strip().lower()
-
-        filtrati_ord = [
-            o for o in ordini_all
-            if (f_cat == "Tutte" or o.get("categoria") == f_cat)
-            and (f_stato == "Tutti" or normalizza_stato_ordine(o.get("stato")) == f_stato)
-            and (not f_cli or f_cli in str(o.get("cliente", "")).lower())
-        ]
-
-        st.dataframe(filtrati_ord, use_container_width=True, hide_index=True)
-
-        d1, d2 = st.columns(2)
-        pdf_filtrato = genera_pdf_ordini(filtrati_ord, "Filtrata")
-        pdf_completo = genera_pdf_ordini(ordini_all, "Completa")
-
-        d1.download_button(
-            "📄 Esporta PDF (filtrata)",
-            data=pdf_filtrato,
-            file_name=f"ordini_filtrati_{datetime.now().strftime('%Y%m%d_%H%M')}.pdf",
-            mime="application/pdf",
-            use_container_width=True,
-        )
-        d2.download_button(
-            "📑 Esporta PDF (completa)",
-            data=pdf_completo,
-            file_name=f"ordini_completi_{datetime.now().strftime('%Y%m%d_%H%M')}.pdf",
-            mime="application/pdf",
-            use_container_width=True,
-        )
+                            st.session_state["carrello"][prod["id"]] = int(nuova_qty)
+                        st.rerun()
 
     else:
         st.subheader("Pannello Amministratore")
@@ -395,7 +464,11 @@ def main() -> None:
             st.session_state["admin_auth"] = False
             st.rerun()
 
-        tab_prod, tab_ord, tab_sync = st.tabs(["🧺 Prodotti & Scorte", "📦 Gestione Ordini", "☁️ JSON & GitHub Sync"])
+        tab_prod, tab_ord, tab_sync = st.tabs([
+            "🧺 Prodotti, Foto & Scorte",
+            "📋 Lista Ordini & PDF",
+            "☁️ JSON & GitHub Sync",
+        ])
 
         with tab_prod:
             st.markdown("### Aggiungi nuovo prodotto")
@@ -405,15 +478,19 @@ def main() -> None:
                 categoria = c_cat.selectbox("Categoria", ["Biscotti", "Giardiniere", "Marmellate", "Altro"])
                 prezzo = c_pre.number_input("Prezzo (€)", min_value=0.5, step=0.5, value=5.0)
                 scorte = c_sc.number_input("Scorte iniziali", min_value=0, step=1, value=15)
+                foto_up = st.file_uploader("Foto prodotto (alta risoluzione)", type=["png", "jpg", "jpeg", "webp"])
                 if st.form_submit_button("Aggiungi articolo"):
                     if nome.strip():
+                        pid = f"p_{int(time.time() * 1000)}"
+                        foto_path = salva_foto_prodotto(pid, foto_up) or ""
                         db["prodotti"].append({
-                            "id": f"p_{int(time.time() * 1000)}",
+                            "id": pid,
                             "nome": nome.strip(),
                             "categoria": categoria,
                             "prezzo": float(prezzo),
                             "scorte": int(scorte),
                             "attivo": True,
+                            "foto_path": foto_path,
                         })
                         salva_db_locale(db)
                         st.success("Articolo aggiunto.")
@@ -421,51 +498,137 @@ def main() -> None:
                     else:
                         st.error("Inserisci il nome dell'articolo.")
 
-            st.markdown("### Catalogo e scorte attuali")
-            for prod in list(db["prodotti"]):
-                col_a, col_b, col_c, col_d = st.columns([3, 1.5, 1.5, 1])
-                col_a.write(f"**{prod['nome']}** ({prod['categoria']}) — € {float(prod['prezzo']):.2f}")
-                nuove_scorte = col_b.number_input(
-                    "Scorte",
-                    min_value=0,
-                    value=int(prod.get("scorte", 0)),
-                    key=f"adm_sc_{prod['id']}",
-                    label_visibility="collapsed",
-                )
-                if nuove_scorte != prod.get("scorte", 0):
-                    prod["scorte"] = int(nuove_scorte)
-                    salva_db_locale(db)
-                attivo = col_c.checkbox("Attivo", value=bool(prod.get("attivo", True)), key=f"adm_act_{prod['id']}")
-                if attivo != prod.get("attivo", True):
-                    prod["attivo"] = attivo
-                    salva_db_locale(db)
-                if col_d.button("Elimina", key=f"adm_del_{prod['id']}"):
-                    db["prodotti"] = [p for p in db["prodotti"] if p["id"] != prod["id"]]
-                    salva_db_locale(db)
-                    st.rerun()
+            st.markdown("### Catalogo, foto e scorte")
+            p_cols = st.columns(3)
+            for idx, prod in enumerate(list(db["prodotti"])):
+                with p_cols[idx % 3]:
+                    with st.container(border=True):
+                        foto_curr = prod.get("foto_path", "")
+                        if foto_curr and os.path.exists(foto_curr):
+                            st.image(foto_curr, use_container_width=True)
+                        st.write(f"**{prod['nome']}** ({prod['categoria']}) — € {float(prod['prezzo']):.2f}")
+
+                        nuova_foto = st.file_uploader(
+                            "Aggiorna foto (alta ris.)",
+                            type=["png", "jpg", "jpeg", "webp"],
+                            key=f"adm_foto_{prod['id']}",
+                        )
+                        if nuova_foto is not None:
+                            salvato = salva_foto_prodotto(prod["id"], nuova_foto)
+                            if salvato:
+                                prod["foto_path"] = salvato
+                                salva_db_locale(db)
+                                st.success("Foto aggiornata.")
+                                st.rerun()
+
+                        nuove_scorte = st.number_input(
+                            "Scorte",
+                            min_value=0,
+                            value=int(prod.get("scorte", 0)),
+                            key=f"adm_sc_{prod['id']}",
+                        )
+                        if nuove_scorte != prod.get("scorte", 0):
+                            prod["scorte"] = int(nuove_scorte)
+                            salva_db_locale(db)
+
+                        attivo = st.checkbox("Attivo", value=bool(prod.get("attivo", True)), key=f"adm_act_{prod['id']}")
+                        if attivo != prod.get("attivo", True):
+                            prod["attivo"] = attivo
+                            salva_db_locale(db)
+
+                        if st.button("Elimina", key=f"adm_del_{prod['id']}", use_container_width=True):
+                            db["prodotti"] = [p for p in db["prodotti"] if p["id"] != prod["id"]]
+                            salva_db_locale(db)
+                            st.rerun()
 
         with tab_ord:
-            for ord_item in db["ordini"]:
-                c1, c2, c3 = st.columns([4, 2, 1])
-                c1.write(
-                    f"**{ord_item['cliente']}** — {ord_item['quantita']}× {ord_item['prodotto']} "
-                    f"(€ {float(ord_item['totale']):.2f}) · *{ord_item['data']}*"
+            st.markdown("### Ordini ricevuti")
+            if not ordini_all:
+                st.info("Non ci sono ancora ordini registrati.")
+            else:
+                categorie_ord = ["Tutte"] + sorted({
+                    cat
+                    for o in ordini_all
+                    for cat in (o.get("categorie") or ([o.get("categoria")] if o.get("categoria") else []))
+                    if cat
+                })
+                stati_ord = ["Tutti"] + STATI_ORDINE
+
+                f1, f2, f3 = st.columns(3)
+                f_cat = f1.selectbox("Categoria", categorie_ord, key="adm_f_cat")
+                f_stato = f2.selectbox("Stato", stati_ord, key="adm_f_stato")
+                f_cli = f3.text_input("Cerca cliente", key="adm_f_cli").strip().lower()
+
+                filtrati_ord = [
+                    o for o in ordini_all
+                    if (
+                        f_cat == "Tutte"
+                        or f_cat in (o.get("categorie") or [])
+                        or o.get("categoria") == f_cat
+                    )
+                    and (f_stato == "Tutti" or normalizza_stato_ordine(o.get("stato")) == f_stato)
+                    and (not f_cli or f_cli in str(o.get("cliente", "")).lower())
+                ]
+
+                tabella_view = [
+                    {
+                        "Data": o.get("data", ""),
+                        "Cliente": o.get("cliente", ""),
+                        "Telefono": o.get("telefono", ""),
+                        "Indirizzo": o.get("indirizzo", ""),
+                        "Articoli": ", ".join(
+                            f"{a.get('quantita', 0)}× {a.get('nome', '')}" for a in o.get("articoli", [])
+                        ) or o.get("prodotto", ""),
+                        "Totale (€)": float(o.get("totale", 0.0)),
+                        "Stato": normalizza_stato_ordine(o.get("stato")),
+                        "Note": o.get("note", ""),
+                    }
+                    for o in filtrati_ord
+                ]
+                st.dataframe(tabella_view, use_container_width=True, hide_index=True)
+
+                d1, d2 = st.columns(2)
+                d1.download_button(
+                    "📄 Esporta PDF (filtrata)",
+                    data=genera_pdf_ordini(filtrati_ord, "Filtrata"),
+                    file_name=f"ordini_filtrati_{datetime.now().strftime('%Y%m%d_%H%M')}.pdf",
+                    mime="application/pdf",
+                    use_container_width=True,
                 )
-                stato_corrente = normalizza_stato_ordine(ord_item.get("stato"))
-                nuovo_stato = c2.selectbox(
-                    "Stato",
-                    STATI_ORDINE,
-                    index=STATI_ORDINE.index(stato_corrente),
-                    key=f"st_{ord_item['id']}",
-                    label_visibility="collapsed",
+                d2.download_button(
+                    "📑 Esporta PDF (completa)",
+                    data=genera_pdf_ordini(ordini_all, "Completa"),
+                    file_name=f"ordini_completi_{datetime.now().strftime('%Y%m%d_%H%M')}.pdf",
+                    mime="application/pdf",
+                    use_container_width=True,
                 )
-                if nuovo_stato != ord_item.get("stato"):
-                    ord_item["stato"] = nuovo_stato
-                    salva_db_locale(db)
-                if c3.button("🗑️", key=f"del_ord_{ord_item['id']}"):
-                    db["ordini"] = [o for o in db["ordini"] if o["id"] != ord_item["id"]]
-                    salva_db_locale(db)
-                    st.rerun()
+
+                st.divider()
+                st.markdown("### Gestione stati ed eliminazione ordini")
+                for ord_item in filtrati_ord:
+                    c1, c2, c3 = st.columns([4, 2, 1])
+                    dettaglio_art = ", ".join(
+                        f"{a.get('quantita', 0)}× {a.get('nome', '')}" for a in ord_item.get("articoli", [])
+                    ) or ord_item.get("prodotto", "")
+                    c1.write(
+                        f"**{ord_item.get('cliente', '')}** ({ord_item.get('telefono', '')}) — {dettaglio_art} "
+                        f"— **€ {float(ord_item.get('totale', 0.0)):.2f}** · *{ord_item.get('indirizzo', '')}*"
+                    )
+                    stato_corrente = normalizza_stato_ordine(ord_item.get("stato"))
+                    nuovo_stato = c2.selectbox(
+                        "Stato",
+                        STATI_ORDINE,
+                        index=STATI_ORDINE.index(stato_corrente),
+                        key=f"st_{ord_item['id']}",
+                        label_visibility="collapsed",
+                    )
+                    if nuovo_stato != ord_item.get("stato"):
+                        ord_item["stato"] = nuovo_stato
+                        salva_db_locale(db)
+                    if c3.button("🗑️", key=f"del_ord_{ord_item['id']}"):
+                        db["ordini"] = [o for o in db["ordini"] if o["id"] != ord_item["id"]]
+                        salva_db_locale(db)
+                        st.rerun()
 
         with tab_sync:
             gh = db.setdefault("github", {})
