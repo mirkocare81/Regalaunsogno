@@ -30,6 +30,23 @@ DEFAULT_PRODOTTI = [
     {"id": "p5", "nome": "Confettura di fragole", "categoria": "Marmellate", "prezzo": 6.5, "scorte": 20, "attivo": True, "su_richiesta": False, "foto_path": ""},
 ]
 
+DEFAULT_BENEFICENZA = {
+    "occhiello": "Cucina di una volta · Progetto solidale",
+    "titolo_landing": "Regaliamo un sogno!",
+    "sottotitolo": "Piccole preparazioni di casa — biscotti, giardiniera e marmellate — trasformate in aiuto concreto.",
+    "destinatario": "Associazione / Progetto solidale locale",
+    "quota_devoluta_pct": 100,
+    "descrizione_causa": (
+        "Ogni vasetto e ogni scatola nascono dalla dispensa di famiglia con ingredienti semplici e tempo dedicato. "
+        "Il ricavato sostiene direttamente le attività benefiche indicate qui sotto, con trasparenza e rendicontazione."
+    ),
+    "dati_impatto": [
+        {"etichetta": "Quota devoluta", "valore": "100%", "dettaglio": "Sul ricavato degli ordini solidali"},
+        {"etichetta": "Ambito di sostegno", "valore": "Famiglie & Scuola", "dettaglio": "Spese alimentari e materiali"},
+        {"etichetta": "Trasparenza", "valore": "PDF & JSON", "dettaglio": "Registro ordini tracciato e sincronizzato"},
+    ],
+}
+
 _SYNC_LOCK = threading.Lock()
 _SYNC_STATE: Dict[str, Any] = {
     "last_sync": None,
@@ -38,15 +55,155 @@ _SYNC_STATE: Dict[str, Any] = {
 }
 
 
+def applica_stile_cucina_antica() -> None:
+    st.markdown(
+        """
+        <style>
+        @import url('https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap');
+
+        :root {
+            --carta: #F6F1EA;
+            --nocciola: #EFE6DA;
+            --nocciola-scuro: #E3D4C0;
+            --tortora: #6F5E53;
+            --tortora-chiaro: #8E7A6B;
+            --testo: #3B312B;
+            --cannella: #9C5A3C;
+            --bordo: #D4C3AE;
+        }
+
+        .stApp {
+            background: linear-gradient(180deg, #F8F4EE 0%, #F2EAE0 100%);
+            color: var(--testo);
+            font-family: 'Plus Jakarta Sans', sans-serif;
+        }
+
+        [data-testid="stSidebar"] {
+            background-color: #ECE2D5;
+            border-right: 1px solid var(--bordo);
+        }
+
+        h1, h2, h3, .font-dispensa {
+            font-family: 'Fraunces', Georgia, serif !important;
+            color: var(--tortora) !important;
+            letter-spacing: -0.01em;
+        }
+
+        .hero-dispensa {
+            background: linear-gradient(135deg, #EFE6DA 0%, #E6D7C3 100%);
+            border: 1px solid var(--bordo);
+            border-left: 6px solid var(--cannella);
+            border-radius: 16px;
+            padding: 28px 32px;
+            margin-bottom: 18px;
+            box-shadow: 0 6px 20px rgba(86, 68, 55, 0.06);
+        }
+
+        .occhiello-dispensa {
+            text-transform: uppercase;
+            letter-spacing: 0.12em;
+            font-size: 0.78rem;
+            font-weight: 700;
+            color: var(--cannella);
+            margin-bottom: 8px;
+        }
+
+        .titolo-dispensa {
+            font-family: 'Fraunces', Georgia, serif;
+            font-size: 2.35rem;
+            line-height: 1.15;
+            color: var(--tortora);
+            margin: 0 0 10px 0;
+        }
+
+        .sottotitolo-dispensa {
+            font-size: 1.05rem;
+            color: #54463D;
+            margin: 0;
+            max-width: 72ch;
+        }
+
+        .box-causa {
+            background-color: #FAF6F0;
+            border: 1px solid var(--bordo);
+            border-radius: 14px;
+            padding: 22px 24px;
+            margin-top: 8px;
+            margin-bottom: 16px;
+        }
+
+        .card-impatto {
+            background-color: var(--nocciola);
+            border: 1px solid var(--bordo);
+            border-radius: 12px;
+            padding: 16px 18px;
+            height: 100%;
+        }
+
+        .card-impatto .valore {
+            font-family: 'Fraunces', Georgia, serif;
+            font-size: 1.55rem;
+            font-weight: 700;
+            color: var(--cannella);
+            margin: 4px 0;
+        }
+
+        .card-impatto .etichetta {
+            font-size: 0.82rem;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            color: var(--tortora-chiaro);
+            font-weight: 600;
+        }
+
+        .card-impatto .dettaglio {
+            font-size: 0.9rem;
+            color: #5A4B42;
+        }
+
+        [data-testid="stMetric"] {
+            background-color: #FAF6F0;
+            border: 1px solid var(--bordo);
+            border-radius: 12px;
+            padding: 14px 16px;
+        }
+
+        [data-testid="stMetricLabel"] {
+            color: var(--tortora-chiaro) !important;
+        }
+
+        [data-testid="stMetricValue"] {
+            color: var(--tortora) !important;
+            font-family: 'Fraunces', Georgia, serif !important;
+        }
+
+        .stButton > button[kind="primary"] {
+            background-color: var(--cannella) !important;
+            border-color: var(--cannella) !important;
+            color: #FFF9F2 !important;
+            border-radius: 10px;
+        }
+
+        .stButton > button {
+            border-radius: 10px;
+            border-color: var(--bordo);
+        }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
 def stato_iniziale() -> Dict[str, Any]:
     return {
         "admin_pin": DEFAULT_PIN,
         "prodotti": [dict(p) for p in DEFAULT_PRODOTTI],
         "ordini": [],
+        "beneficenza": json.loads(json.dumps(DEFAULT_BENEFICENZA)),
         "blocco_ordini": {
             "attivo": False,
-            "inizio": "",  # formato YYYY-MM-DD HH:MM
-            "fine": "",    # formato YYYY-MM-DD HH:MM
+            "inizio": "",
+            "fine": "",
             "messaggio": "Gli ordini sono temporaneamente sospesi per il periodo indicato.",
         },
         "github": {
@@ -128,6 +285,12 @@ def normalizza_db(raw: Any) -> Dict[str, Any]:
                 item.setdefault("articoli", [])
                 ordini_puliti.append(item)
         base["ordini"] = ordini_puliti
+
+    if isinstance(raw.get("beneficenza"), dict):
+        base["beneficenza"].update(raw["beneficenza"])
+        imp = raw["beneficenza"].get("dati_impatto")
+        if isinstance(imp, list) and len(imp) == 3:
+            base["beneficenza"]["dati_impatto"] = imp
 
     if isinstance(raw.get("blocco_ordini"), dict):
         base["blocco_ordini"].update(raw["blocco_ordini"])
@@ -307,12 +470,12 @@ def genera_pdf_ordini(ordini: List[Dict[str, Any]], titolo_filtro: str) -> bytes
 
     tab = Table(righe, repeatRows=1, colWidths=[68, 72, 62, 92, 115, 52, 58])
     tab.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1f4e5f")),
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#6F5E53")),
         ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
         ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
         ("FONTSIZE", (0, 0), (-1, -1), 7.5),
         ("GRID", (0, 0), (-1, -1), 0.4, colors.grey),
-        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f4f7f8")]),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#F6F1EA")]),
         ("ALIGN", (5, 1), (5, -1), "RIGHT"),
         ("VALIGN", (0, 0), (-1, -1), "TOP"),
     ]))
@@ -322,7 +485,8 @@ def genera_pdf_ordini(ordini: List[Dict[str, Any]], titolo_filtro: str) -> bytes
 
 
 def main() -> None:
-    st.set_page_config(page_title=APP_TITLE, page_icon="🎁", layout="wide")
+    st.set_page_config(page_title=APP_TITLE, page_icon="🫙", layout="wide")
+    applica_stile_cucina_antica()
     avvia_worker_sync_automatico()
 
     if "db" not in st.session_state:
@@ -331,33 +495,82 @@ def main() -> None:
         st.session_state["admin_auth"] = False
     if "carrello" not in st.session_state:
         st.session_state["carrello"] = {}
+    if "pagina_nav" not in st.session_state:
+        st.session_state["pagina_nav"] = "🏡 Home"
 
     db: Dict[str, Any] = st.session_state["db"]
     ordini_all = db.get("ordini", [])
     totale_raccolto = sum(float(o.get("totale", 0.0)) for o in ordini_all)
     pezzi_totali = sum(int(o.get("quantita_totale", o.get("quantita", 0))) for o in ordini_all)
-
-    st.title(f"🎁 {APP_TITLE}")
-    st.caption("Biscotti, giardiniera e marmellate fatte in casa per beneficenza")
-
-    c1, c2, c3 = st.columns(3)
-    c1.metric("💛 Valore raccolto per beneficenza", f"€ {totale_raccolto:.2f}")
-    c2.metric("📦 Articoli ordinati", pezzi_totali)
-    c3.metric("🧾 Ordini ricevuti", len(ordini_all))
-
-    st.divider()
+    benef = db.get("beneficenza") or DEFAULT_BENEFICENZA
+    quota_pct = float(benef.get("quota_devoluta_pct", 100) or 100)
+    stimato_beneficenza = totale_raccolto * (quota_pct / 100.0)
 
     pagina = st.sidebar.radio(
-        "Navigazione",
-        ["🏠 Home & Ordina", "🔐 Pannello Admin"],
+        "Dispensa & Menu",
+        ["🏡 Home", "🧺 Ordina", "🔐 Pannello Admin"],
+        key="pagina_nav",
     )
 
-    if pagina == "🏠 Home & Ordina":
+    c1, c2, c3 = st.columns(3)
+    c1.metric("🫙 Valore raccolto", f"€ {totale_raccolto:.2f}", f"Stimato devoluto ({quota_pct:.0f}%): € {stimato_beneficenza:.2f}")
+    c2.metric("🌾 Articoli ordinati", pezzi_totali)
+    c3.metric("📜 Ordini ricevuti", len(ordini_all))
+
+    if pagina == "🏡 Home":
+        st.markdown(
+            f"""
+            <div class="hero-dispensa">
+                <div class="occhiello-dispensa">{benef.get("occhiello", DEFAULT_BENEFICENZA["occhiello"])}</div>
+                <h1 class="titolo-dispensa">{benef.get("titolo_landing", APP_TITLE)}</h1>
+                <p class="sottotitolo-dispensa">{benef.get("sottotitolo", DEFAULT_BENEFICENZA["sottotitolo"])}</p>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
         ordini_bloccati, msg_blocco = verifica_blocco_ordini(db)
         if ordini_bloccati:
             st.warning(f"⛔ {msg_blocco}")
 
-        # Dati personali inseriti una sola volta in testa all'ordine
+        if st.button("🧺 Vai al banco degli ordini", type="primary"):
+            st.session_state["pagina_nav"] = "🧺 Ordina"
+            st.rerun()
+
+        st.markdown(
+            f"""
+            <div class="box-causa">
+                <h3 style="margin-top:0;">A chi va il sostegno</h3>
+                <p><strong>Destinatario:</strong> {benef.get("destinatario", "")}</p>
+                <p style="margin-bottom:0;">{benef.get("descrizione_causa", "")}</p>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+        dati_impatto = benef.get("dati_impatto") or DEFAULT_BENEFICENZA["dati_impatto"]
+        ic = st.columns(3)
+        for idx, item in enumerate(dati_impatto[:3]):
+            with ic[idx]:
+                st.markdown(
+                    f"""
+                    <div class="card-impatto">
+                        <div class="etichetta">{item.get("etichetta", "")}</div>
+                        <div class="valore">{item.get("valore", "")}</div>
+                        <div class="dettaglio">{item.get("dettaglio", "")}</div>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
+
+    elif pagina == "🧺 Ordina":
+        st.title(f"🧺 {benef.get('titolo_landing', APP_TITLE)} — Ordini")
+        st.caption("Biscotti, giardiniera e marmellate come nella dispensa di una volta")
+
+        ordini_bloccati, msg_blocco = verifica_blocco_ordini(db)
+        if ordini_bloccati:
+            st.warning(f"⛔ {msg_blocco}")
+
         with st.container(border=True):
             st.subheader("📝 Dati per la consegna (una sola volta per l'ordine)")
             d1, d2 = st.columns(2)
@@ -511,7 +724,7 @@ def main() -> None:
                         st.rerun()
 
     else:
-        st.subheader("Pannello Amministratore")
+        st.title("🔐 Pannello Amministratore")
         if not st.session_state["admin_auth"]:
             pin = st.text_input("PIN Admin", type="password")
             if st.button("Accedi"):
@@ -526,9 +739,10 @@ def main() -> None:
             st.session_state["admin_auth"] = False
             st.rerun()
 
-        tab_prod, tab_ord, tab_blocco, tab_sync = st.tabs([
+        tab_prod, tab_ord, tab_landing, tab_blocco, tab_sync = st.tabs([
             "🧺 Prodotti, Foto & Scorte",
             "📋 Lista Ordini & PDF",
+            "🏡 Landing & Beneficenza",
             "⛔ Blocco Ordini",
             "☁️ JSON & GitHub Sync",
         ])
@@ -724,6 +938,46 @@ def main() -> None:
                         db["ordini"] = [o for o in db["ordini"] if o["id"] != ord_item["id"]]
                         salva_db_locale(db)
                         st.rerun()
+
+        with tab_landing:
+            st.markdown("### Testi e dati della Landing Page")
+            b_cfg = db.setdefault("beneficenza", json.loads(json.dumps(DEFAULT_BENEFICENZA)))
+            occhiello = st.text_input("Occhiello", value=str(b_cfg.get("occhiello", "")))
+            titolo_l = st.text_input("Titolo Home", value=str(b_cfg.get("titolo_landing", APP_TITLE)))
+            sottotitolo_l = st.text_input("Sottotitolo", value=str(b_cfg.get("sottotitolo", "")))
+            destinatario_l = st.text_input("Destinatario della beneficenza", value=str(b_cfg.get("destinatario", "")))
+            quota_l = st.number_input(
+                "Quota devoluta stimata (%)",
+                min_value=0,
+                max_value=100,
+                value=int(b_cfg.get("quota_devoluta_pct", 100)),
+            )
+            causa_l = st.text_area("Descrizione della causa", value=str(b_cfg.get("descrizione_causa", "")), height=95)
+
+            impatto_curr = list(b_cfg.get("dati_impatto") or DEFAULT_BENEFICENZA["dati_impatto"])
+            while len(impatto_curr) < 3:
+                impatto_curr.append({"etichetta": "", "valore": "", "dettaglio": ""})
+
+            nuovi_imp = []
+            st.markdown("#### 3 riquadri dati d'impatto")
+            for i in range(3):
+                r1, r2, r3 = st.columns(3)
+                et = r1.text_input(f"Etichetta {i+1}", value=str(impatto_curr[i].get("etichetta", "")), key=f"imp_et_{i}")
+                va = r2.text_input(f"Valore {i+1}", value=str(impatto_curr[i].get("valore", "")), key=f"imp_va_{i}")
+                de = r3.text_input(f"Dettaglio {i+1}", value=str(impatto_curr[i].get("dettaglio", "")), key=f"imp_de_{i}")
+                nuovi_imp.append({"etichetta": et.strip(), "valore": va.strip(), "dettaglio": de.strip()})
+
+            if st.button("💾 Salva Landing Page", type="primary"):
+                b_cfg["occhiello"] = occhiello.strip()
+                b_cfg["titolo_landing"] = titolo_l.strip() or APP_TITLE
+                b_cfg["sottotitolo"] = sottotitolo_l.strip()
+                b_cfg["destinatario"] = destinatario_l.strip()
+                b_cfg["quota_devoluta_pct"] = int(quota_l)
+                b_cfg["descrizione_causa"] = causa_l.strip()
+                b_cfg["dati_impatto"] = nuovi_imp
+                salva_db_locale(db)
+                st.success("Landing Page aggiornata.")
+                st.rerun()
 
         with tab_blocco:
             st.markdown("### Blocco ordini per periodo")
