@@ -9,7 +9,9 @@
       "scorte": 26,
       "attivo": true,
       "foto_path": "product_photos/p1.jpg",
-      "su_richiesta": false
+      "su_richiesta": false,
+      "senza_lattosio": false,
+      "senza_glutine": false
     },
     {
       "id": "p2",
@@ -19,7 +21,9 @@
       "scorte": 17,
       "attivo": true,
       "foto_path": "product_photos/p2.jpg",
-      "su_richiesta": false
+      "su_richiesta": false,
+      "senza_lattosio": false,
+      "senza_glutine": false
     },
     {
       "id": "p3",
@@ -29,7 +33,9 @@
       "scorte": 15,
       "attivo": true,
       "foto_path": "product_photos/p3.jpg",
-      "su_richiesta": false
+      "su_richiesta": false,
+      "senza_lattosio": false,
+      "senza_glutine": false
     },
     {
       "id": "p4",
@@ -39,7 +45,9 @@
       "scorte": 24,
       "attivo": true,
       "foto_path": "product_photos/p4.jpg",
-      "su_richiesta": false
+      "su_richiesta": false,
+      "senza_lattosio": false,
+      "senza_glutine": false
     },
     {
       "id": "p5",
@@ -49,7 +57,9 @@
       "scorte": 14,
       "attivo": true,
       "foto_path": "product_photos/p5.png",
-      "su_richiesta": false
+      "su_richiesta": false,
+      "senza_lattosio": false,
+      "senza_glutine": false
     }
   ],
   "ordini": [
