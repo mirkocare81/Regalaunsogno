@@ -1,4 +1,5 @@
 import base64
+import html
 import io
 import json
 import os
@@ -223,6 +224,23 @@ def normalizza_stato_ordine(stato: Any) -> str:
     return s if s in STATI_ORDINE else "Da preparare"
 
 
+def estrai_voci_ordine(ordine: Dict[str, Any]) -> List[str]:
+    articoli = ordine.get("articoli") or []
+    if articoli:
+        voci = []
+        for a in articoli:
+            qta = a.get("quantita", 0)
+            nome = str(a.get("nome", ""))
+            tag = " (su richiesta)" if a.get("su_richiesta") else ""
+            voci.append(f"{qta}× {nome}{tag}")
+        return voci
+    prodotto = str(ordine.get("prodotto", "") or "").strip()
+    if prodotto:
+        qta = ordine.get("quantita", 1)
+        return [f"{qta}× {prodotto}"]
+    return []
+
+
 def parse_dt_safe(val: str) -> Optional[datetime]:
     val = (val or "").strip()
     if not val:
@@ -298,7 +316,7 @@ def normalizza_db(raw: Any) -> Dict[str, Any]:
 
     if isinstance(raw.get("github"), dict):
         gh_clean = dict(raw["github"])
-        gh_clean.pop("token", None)  # Mai salvare il token nel JSON
+        gh_clean.pop("token", None)
         base["github"].update(gh_clean)
     base["github"]["token"] = ""
     return base
@@ -448,8 +466,17 @@ def genera_pdf_ordini(ordini: List[Dict[str, Any]], titolo_filtro: str) -> bytes
     buf = io.BytesIO()
     doc = SimpleDocTemplate(buf, pagesize=A4, rightMargin=24, leftMargin=24, topMargin=30, bottomMargin=24)
     styles = getSampleStyleSheet()
+    cell_style = styles["BodyText"].clone("CellBullet")
+    cell_style.fontName = "Helvetica"
+    cell_style.fontSize = 7.5
+    cell_style.leading = 9.5
+
+    header_style = cell_style.clone("CellHeader")
+    header_style.fontName = "Helvetica-Bold"
+    header_style.textColor = colors.white
+
     story = [
-        Paragraph(f"<b>{APP_TITLE}</b> — Lista Ordini ({titolo_filtro})", styles["Title"]),
+        Paragraph(f"<b>{html.escape(APP_TITLE)}</b> — Lista Ordini ({html.escape(titolo_filtro)})", styles["Title"]),
         Paragraph(f"Generato il: {datetime.now().strftime('%d/%m/%Y %H:%M')}", styles["Normal"]),
         Spacer(1, 10),
     ]
@@ -464,33 +491,38 @@ def genera_pdf_ordini(ordini: List[Dict[str, Any]], titolo_filtro: str) -> bytes
     )
     story.append(Spacer(1, 10))
 
-    righe = [["Data", "Cliente", "Telefono", "Indirizzo", "Articoli", "Totale", "Stato"]]
+    righe = [[
+        Paragraph("Data", header_style),
+        Paragraph("Cliente", header_style),
+        Paragraph("Telefono", header_style),
+        Paragraph("Indirizzo", header_style),
+        Paragraph("Articoli", header_style),
+        Paragraph("Totale", header_style),
+        Paragraph("Stato", header_style),
+    ]]
+
     for o in ordini:
-        articoli_txt = ", ".join(
-            f"{a.get('quantita', 0)}× {a.get('nome', '')}"
-            + (" (su richiesta)" if a.get("su_richiesta") else "")
-            for a in o.get("articoli", [])
-        ) or str(o.get("prodotto", ""))
+        voci = estrai_voci_ordine(o)
+        articoli_html = "<br/>".join(f"• {html.escape(v)}" for v in voci) if voci else "-"
         righe.append([
-            str(o.get("data", ""))[:16],
-            str(o.get("cliente", "")),
-            str(o.get("telefono", "")),
-            str(o.get("indirizzo", "")),
-            articoli_txt,
-            f"€ {float(o.get('totale', 0.0)):.2f}",
-            normalizza_stato_ordine(o.get("stato")),
+            Paragraph(html.escape(str(o.get("data", ""))[:16]), cell_style),
+            Paragraph(html.escape(str(o.get("cliente", ""))), cell_style),
+            Paragraph(html.escape(str(o.get("telefono", ""))), cell_style),
+            Paragraph(html.escape(str(o.get("indirizzo", ""))), cell_style),
+            Paragraph(articoli_html, cell_style),
+            Paragraph(f"€ {float(o.get('totale', 0.0)):.2f}", cell_style),
+            Paragraph(html.escape(normalizza_stato_ordine(o.get("stato"))), cell_style),
         ])
 
-    tab = Table(righe, repeatRows=1, colWidths=[68, 72, 62, 92, 115, 52, 58])
+    tab = Table(righe, repeatRows=1, colWidths=[64, 68, 58, 86, 145, 50, 56])
     tab.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#6F5E53")),
-        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-        ("FONTSIZE", (0, 0), (-1, -1), 7.5),
         ("GRID", (0, 0), (-1, -1), 0.4, colors.grey),
         ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#F6F1EA")]),
         ("ALIGN", (5, 1), (5, -1), "RIGHT"),
         ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("TOPPADDING", (0, 0), (-1, -1), 5),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
     ]))
     story.append(tab)
     doc.build(story)
@@ -513,7 +545,6 @@ def main() -> None:
     if "github_token_runtime" not in st.session_state:
         st.session_state["github_token_runtime"] = ""
 
-    # Navigazione one-shot: consumata solo quando un bottone chiede un cambio pagina
     pending_nav = st.session_state.pop("pending_nav", None)
     if pending_nav in NAV_OPTIONS:
         st.session_state["pagina_nav"] = pending_nav
@@ -680,9 +711,10 @@ def main() -> None:
                 })
 
             if righe_carrello:
+                st.markdown("**Articoli selezionati:**")
                 for r in righe_carrello:
                     tag_sr = " *(su richiesta)*" if r["su_richiesta"] else ""
-                    st.write(f"• {r['quantita']}× {r['nome']} ({r['categoria']}){tag_sr} — € {r['subtotale']:.2f}")
+                    st.markdown(f"- {r['quantita']}× {r['nome']} ({r['categoria']}){tag_sr} — € {r['subtotale']:.2f}")
                 st.markdown(f"**Totale ordine: € {totale_carrello:.2f}** ({pezzi_carrello} articoli)")
             else:
                 st.info("Seleziona le quantità nei box prodotti qui sopra per comporre l'ordine.")
@@ -902,11 +934,7 @@ def main() -> None:
                         "Cliente": o.get("cliente", ""),
                         "Telefono": o.get("telefono", ""),
                         "Indirizzo": o.get("indirizzo", ""),
-                        "Articoli": ", ".join(
-                            f"{a.get('quantita', 0)}× {a.get('nome', '')}"
-                            + (" (su richiesta)" if a.get("su_richiesta") else "")
-                            for a in o.get("articoli", [])
-                        ) or o.get("prodotto", ""),
+                        "Articoli": "\n".join(f"• {v}" for v in estrai_voci_ordine(o)),
                         "Totale (€)": float(o.get("totale", 0.0)),
                         "Stato": normalizza_stato_ordine(o.get("stato")),
                         "Note": o.get("note", ""),
@@ -932,33 +960,31 @@ def main() -> None:
                 )
 
                 st.divider()
-                st.markdown("### Gestione stati ed eliminazione ordini")
+                st.markdown("### Riepilogo dettagliato, stati ed eliminazione ordini")
                 for ord_item in filtrati_ord:
-                    c1, c2, c3 = st.columns([4, 2, 1])
-                    dettaglio_art = ", ".join(
-                        f"{a.get('quantita', 0)}× {a.get('nome', '')}"
-                        + (" (su richiesta)" if a.get("su_richiesta") else "")
-                        for a in ord_item.get("articoli", [])
-                    ) or ord_item.get("prodotto", "")
-                    c1.write(
-                        f"**{ord_item.get('cliente', '')}** ({ord_item.get('telefono', '')}) — {dettaglio_art} "
-                        f"— **€ {float(ord_item.get('totale', 0.0)):.2f}** · *{ord_item.get('indirizzo', '')}*"
-                    )
-                    stato_corrente = normalizza_stato_ordine(ord_item.get("stato"))
-                    nuovo_stato = c2.selectbox(
-                        "Stato",
-                        STATI_ORDINE,
-                        index=STATI_ORDINE.index(stato_corrente),
-                        key=f"st_{ord_item['id']}",
-                        label_visibility="collapsed",
-                    )
-                    if nuovo_stato != ord_item.get("stato"):
-                        ord_item["stato"] = nuovo_stato
-                        salva_db_locale(db)
-                    if c3.button("🗑️", key=f"del_ord_{ord_item['id']}"):
-                        db["ordini"] = [o for o in db["ordini"] if o["id"] != ord_item["id"]]
-                        salva_db_locale(db)
-                        st.rerun()
+                    with st.container(border=True):
+                        c1, c2, c3 = st.columns([4, 2, 1])
+                        voci_md = "\n".join(f"- {v}" for v in estrai_voci_ordine(ord_item))
+                        c1.markdown(
+                            f"**{ord_item.get('cliente', '')}** ({ord_item.get('telefono', '')}) — "
+                            f"**€ {float(ord_item.get('totale', 0.0)):.2f}** · *{ord_item.get('indirizzo', '')}*\n"
+                            f"{voci_md}"
+                        )
+                        stato_corrente = normalizza_stato_ordine(ord_item.get("stato"))
+                        nuovo_stato = c2.selectbox(
+                            "Stato",
+                            STATI_ORDINE,
+                            index=STATI_ORDINE.index(stato_corrente),
+                            key=f"st_{ord_item['id']}",
+                            label_visibility="collapsed",
+                        )
+                        if nuovo_stato != ord_item.get("stato"):
+                            ord_item["stato"] = nuovo_stato
+                            salva_db_locale(db)
+                        if c3.button("🗑️", key=f"del_ord_{ord_item['id']}"):
+                            db["ordini"] = [o for o in db["ordini"] if o["id"] != ord_item["id"]]
+                            salva_db_locale(db)
+                            st.rerun()
 
         with tab_landing:
             st.markdown("### Testi e dati della Landing Page")
