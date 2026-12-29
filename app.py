@@ -20,16 +20,72 @@ APP_TITLE = "Regaliamo un sogno!"
 DB_FILE = "database_ordini.json"
 PHOTOS_DIR = "product_photos"
 DEFAULT_PIN = "1234"
-AUTO_SYNC_INTERVAL_SEC = 600  # 10 minuti
+AUTO_SYNC_INTERVAL_SEC = 60  # 1 minuto
 STATI_ORDINE = ["Da preparare", "Pronto", "Consegnato"]
 NAV_OPTIONS = ["🏡 Home", "🧺 Ordina", "🔐 Pannello Admin"]
+CATEGORIE_PRODOTTI = ["Biscotti", "Giardiniere", "Marmellate", "Altro"]
 
 DEFAULT_PRODOTTI = [
-    {"id": "p1", "nome": "Frollini al burro", "categoria": "Biscotti", "prezzo": 6.0, "scorte": 30, "attivo": True, "su_richiesta": False, "foto_path": ""},
-    {"id": "p2", "nome": "Cantucci alle mandorle", "categoria": "Biscotti", "prezzo": 7.0, "scorte": 25, "attivo": True, "su_richiesta": False, "foto_path": ""},
-    {"id": "p3", "nome": "Giardiniera della casa", "categoria": "Giardiniere", "prezzo": 8.0, "scorte": 20, "attivo": True, "su_richiesta": False, "foto_path": ""},
-    {"id": "p4", "nome": "Marmellata di arance", "categoria": "Marmellate", "prezzo": 6.5, "scorte": 24, "attivo": True, "su_richiesta": False, "foto_path": ""},
-    {"id": "p5", "nome": "Confettura di fragole", "categoria": "Marmellate", "prezzo": 6.5, "scorte": 20, "attivo": True, "su_richiesta": False, "foto_path": ""},
+    {
+        "id": "p1",
+        "nome": "Frollini al burro",
+        "categoria": "Biscotti",
+        "prezzo": 6.0,
+        "scorte": 30,
+        "attivo": True,
+        "su_richiesta": False,
+        "senza_lattosio": False,
+        "senza_glutine": False,
+        "foto_path": "",
+    },
+    {
+        "id": "p2",
+        "nome": "Cantucci alle mandorle",
+        "categoria": "Biscotti",
+        "prezzo": 7.0,
+        "scorte": 25,
+        "attivo": True,
+        "su_richiesta": False,
+        "senza_lattosio": True,
+        "senza_glutine": False,
+        "foto_path": "",
+    },
+    {
+        "id": "p3",
+        "nome": "Giardiniera della casa",
+        "categoria": "Giardiniere",
+        "prezzo": 8.0,
+        "scorte": 20,
+        "attivo": True,
+        "su_richiesta": False,
+        "senza_lattosio": True,
+        "senza_glutine": True,
+        "foto_path": "",
+    },
+    {
+        "id": "p4",
+        "nome": "Marmellata di arance",
+        "categoria": "Marmellate",
+        "prezzo": 6.5,
+        "scorte": 24,
+        "attivo": True,
+        "su_richiesta": False,
+        "senza_lattosio": True,
+        "senza_glutine": True,
+        "foto_path": "",
+    },
+    {
+        "id": "p5",
+        "nome": "Confettura di fragole",
+        "categoria": "Marmellate",
+        "prezzo": 6.5,
+        "scorte": 20,
+        "attivo": True,
+        "su_richiesta": False,
+        "senza_lattosio": True,
+        "senza_glutine": True,
+        "foto_path": "",
+    },
 ]
 
 DEFAULT_BENEFICENZA = {
@@ -267,6 +323,15 @@ def normalizza_stato_ordine(stato: Any) -> str:
     return s if s in STATI_ORDINE else "Da preparare"
 
 
+def formatta_tag_dietetici(senza_lattosio: bool, senza_glutine: bool) -> str:
+    tags: List[str] = []
+    if senza_lattosio:
+        tags.append("senza lattosio")
+    if senza_glutine:
+        tags.append("senza glutine")
+    return f" [{', '.join(tags)}]" if tags else ""
+
+
 def estrai_voci_ordine(ordine: Dict[str, Any]) -> List[str]:
     articoli = ordine.get("articoli") or []
     if articoli:
@@ -274,8 +339,12 @@ def estrai_voci_ordine(ordine: Dict[str, Any]) -> List[str]:
         for a in articoli:
             qta = a.get("quantita", 0)
             nome = str(a.get("nome", ""))
-            tag = " (su richiesta)" if a.get("su_richiesta") else ""
-            voci.append(f"{qta}× {nome}{tag}")
+            tag_sr = " (su richiesta)" if a.get("su_richiesta") else ""
+            tag_diet = formatta_tag_dietetici(
+                bool(a.get("senza_lattosio", False)),
+                bool(a.get("senza_glutine", False)),
+            )
+            voci.append(f"{qta}× {nome}{tag_sr}{tag_diet}")
         return voci
     prodotto = str(ordine.get("prodotto", "") or "").strip()
     if prodotto:
@@ -330,6 +399,8 @@ def normalizza_db(raw: Any) -> Dict[str, Any]:
                 item.setdefault("foto_path", "")
                 item.setdefault("attivo", True)
                 item.setdefault("su_richiesta", False)
+                item.setdefault("senza_lattosio", False)
+                item.setdefault("senza_glutine", False)
                 item["prezzo"] = float(item.get("prezzo", 0.0) or 0.0)
                 item["scorte"] = int(item.get("scorte", 0) or 0)
                 prods.append(item)
@@ -500,7 +571,7 @@ def avvia_worker_sync_automatico() -> bool:
             except Exception:
                 pass
 
-    t = threading.Thread(target=_loop, name="github-autosync-10m", daemon=True)
+    t = threading.Thread(target=_loop, name="github-autosync-1m", daemon=True)
     t.start()
     return True
 
@@ -589,6 +660,12 @@ def popup_ordine_confermato(info: Dict[str, Any]) -> None:
         st.rerun()
 
 
+def reset_carrello_e_spunte(reset_seq: int) -> None:
+    st.session_state["carrello"] = {}
+    st.session_state["spunte_ordine"] = {}
+    st.session_state["cart_reset_seq"] = reset_seq + 1
+
+
 def main() -> None:
     st.set_page_config(page_title=APP_TITLE, page_icon="🫙", layout="wide")
     applica_stile_cucina_antica()
@@ -600,6 +677,8 @@ def main() -> None:
         st.session_state["admin_auth"] = False
     if "carrello" not in st.session_state:
         st.session_state["carrello"] = {}
+    if "spunte_ordine" not in st.session_state:
+        st.session_state["spunte_ordine"] = {}
     if "cart_reset_seq" not in st.session_state:
         st.session_state["cart_reset_seq"] = 0
     if "popup_ordine" not in st.session_state:
@@ -714,6 +793,7 @@ def main() -> None:
         )
 
         reset_seq = int(st.session_state["cart_reset_seq"])
+        spunte_ordine: Dict[str, Dict[str, bool]] = st.session_state["spunte_ordine"]
 
         if not filtrati:
             st.info("Nessun articolo disponibile in questa categoria al momento.")
@@ -757,6 +837,28 @@ def main() -> None:
                                 st.session_state["carrello"][prod["id"]] = int(nuova_qty)
                             st.rerun()
 
+                        spunta_curr = spunte_ordine.get(prod["id"], {})
+                        default_sl = bool(spunta_curr.get("senza_lattosio", prod.get("senza_lattosio", False)))
+                        default_sg = bool(spunta_curr.get("senza_glutine", prod.get("senza_glutine", False)))
+
+                        sc_l, sc_g = st.columns(2)
+                        sl_val = sc_l.checkbox(
+                            "Senza lattosio",
+                            value=default_sl,
+                            key=f"sl_{reset_seq}_{prod['id']}",
+                            disabled=ordini_bloccati,
+                        )
+                        sg_val = sc_g.checkbox(
+                            "Senza glutine",
+                            value=default_sg,
+                            key=f"sg_{reset_seq}_{prod['id']}",
+                            disabled=ordini_bloccati,
+                        )
+                        spunte_ordine[prod["id"]] = {
+                            "senza_lattosio": bool(sl_val),
+                            "senza_glutine": bool(sg_val),
+                        }
+
         st.divider()
         with st.container(border=True):
             st.subheader("🧾 Riepilogo e conferma ordine")
@@ -773,6 +875,9 @@ def main() -> None:
                 sub = float(prod["prezzo"]) * int(qty)
                 totale_carrello += sub
                 pezzi_carrello += int(qty)
+                spunta_p = spunte_ordine.get(pid, {})
+                sl_p = bool(spunta_p.get("senza_lattosio", False))
+                sg_p = bool(spunta_p.get("senza_glutine", False))
                 righe_carrello.append({
                     "id": pid,
                     "nome": prod["nome"],
@@ -780,6 +885,8 @@ def main() -> None:
                     "prezzo": float(prod["prezzo"]),
                     "quantita": int(qty),
                     "su_richiesta": bool(prod.get("su_richiesta", False)),
+                    "senza_lattosio": sl_p,
+                    "senza_glutine": sg_p,
                     "subtotale": sub,
                 })
 
@@ -787,7 +894,9 @@ def main() -> None:
                 st.markdown("**Articoli selezionati:**")
                 for r in righe_carrello:
                     tag_sr = " *(su richiesta)*" if r["su_richiesta"] else ""
-                    st.markdown(f"- {r['quantita']}× {r['nome']} ({r['categoria']}){tag_sr} — € {r['subtotale']:.2f}")
+                    tag_diet = formatta_tag_dietetici(r["senza_lattosio"], r["senza_glutine"])
+                    tag_diet_md = f" — *{tag_diet.strip()}*" if tag_diet else ""
+                    st.markdown(f"- {r['quantita']}× {r['nome']} ({r['categoria']}){tag_sr}{tag_diet_md} — € {r['subtotale']:.2f}")
                 st.markdown(f"**Totale ordine: € {totale_carrello:.2f}** ({pezzi_carrello} articoli)")
             else:
                 st.info("Seleziona le quantità nei box prodotti qui sopra per comporre l'ordine.")
@@ -824,6 +933,8 @@ def main() -> None:
                                 "prezzo": r["prezzo"],
                                 "quantita": r["quantita"],
                                 "su_richiesta": r["su_richiesta"],
+                                "senza_lattosio": r["senza_lattosio"],
+                                "senza_glutine": r["senza_glutine"],
                             }
                             for r in righe_carrello
                         ]
@@ -844,7 +955,12 @@ def main() -> None:
                         salva_db_locale(db)
 
                         voci_popup = [
-                            f"{a['quantita']}× {a['nome']}" + (" (su richiesta)" if a.get("su_richiesta") else "")
+                            f"{a['quantita']}× {a['nome']}"
+                            + (" (su richiesta)" if a.get("su_richiesta") else "")
+                            + formatta_tag_dietetici(
+                                bool(a.get("senza_lattosio", False)),
+                                bool(a.get("senza_glutine", False)),
+                            )
                             for a in articoli_salvati
                         ]
                         st.session_state["popup_ordine"] = {
@@ -853,13 +969,11 @@ def main() -> None:
                             "totale": totale_carrello,
                             "pezzi": pezzi_carrello,
                         }
-                        st.session_state["carrello"] = {}
-                        st.session_state["cart_reset_seq"] = reset_seq + 1
+                        reset_carrello_e_spunte(reset_seq)
                         st.rerun()
 
             if col_svuota.button("🗑️ Svuota selezione", use_container_width=True, disabled=ordini_bloccati):
-                st.session_state["carrello"] = {}
-                st.session_state["cart_reset_seq"] = reset_seq + 1
+                reset_carrello_e_spunte(reset_seq)
                 st.rerun()
 
     else:
@@ -889,12 +1003,17 @@ def main() -> None:
         with tab_prod:
             st.markdown("### Aggiungi nuovo prodotto")
             with st.form("form_add_prod", clear_on_submit=True):
-                c_n, c_cat, c_pre, c_sc, c_sr = st.columns([3, 1.8, 1.4, 1.4, 1.6])
+                c_n, c_cat, c_pre, c_sc = st.columns([3, 1.8, 1.4, 1.4])
                 nome = c_n.text_input("Nome articolo")
-                categoria = c_cat.selectbox("Categoria", ["Biscotti", "Giardiniere", "Marmellate", "Altro"])
+                categoria = c_cat.selectbox("Categoria", CATEGORIE_PRODOTTI)
                 prezzo = c_pre.number_input("Prezzo (€)", min_value=0.0, step=0.5, value=5.0)
                 scorte = c_sc.number_input("Scorte iniziali", min_value=0, step=1, value=15)
-                su_richiesta_new = c_sr.checkbox("Su richiesta", value=False)
+
+                o1, o2, o3 = st.columns(3)
+                su_richiesta_new = o1.checkbox("Su richiesta", value=False)
+                senza_lattosio_new = o2.checkbox("Abilita spunta Senza lattosio", value=False)
+                senza_glutine_new = o3.checkbox("Abilita spunta Senza glutine", value=False)
+
                 foto_up = st.file_uploader("Foto prodotto (alta risoluzione)", type=["png", "jpg", "jpeg", "webp"])
                 if st.form_submit_button("Aggiungi articolo"):
                     if nome.strip():
@@ -908,6 +1027,8 @@ def main() -> None:
                             "scorte": int(scorte),
                             "attivo": True,
                             "su_richiesta": bool(su_richiesta_new),
+                            "senza_lattosio": bool(senza_lattosio_new),
+                            "senza_glutine": bool(senza_glutine_new),
                             "foto_path": foto_path,
                         })
                         salva_db_locale(db)
@@ -916,71 +1037,61 @@ def main() -> None:
                     else:
                         st.error("Inserisci il nome dell'articolo.")
 
-            st.markdown("### Catalogo, prezzi, foto e scorte")
-            p_cols = st.columns(3)
+            st.markdown("### Modifica articoli già creati, prezzi, foto e scorte")
+            p_cols = st.columns(2)
             for idx, prod in enumerate(list(db["prodotti"])):
-                with p_cols[idx % 3]:
+                with p_cols[idx % 2]:
                     with st.container(border=True):
                         foto_curr = prod.get("foto_path", "")
                         if foto_curr and os.path.exists(foto_curr):
                             st.image(foto_curr, use_container_width=True)
                         st.write(f"**{prod['nome']}** ({prod['categoria']})")
 
-                        nuovo_prezzo = st.number_input(
-                            "Prezzo (€)",
-                            min_value=0.0,
-                            step=0.5,
-                            value=float(prod.get("prezzo", 0.0)),
-                            key=f"adm_pr_{prod['id']}",
-                        )
-                        if float(nuovo_prezzo) != float(prod.get("prezzo", 0.0)):
-                            prod["prezzo"] = float(nuovo_prezzo)
-                            salva_db_locale(db)
+                        with st.form(f"form_edit_prod_{prod['id']}"):
+                            e_nome = st.text_input("Nome articolo", value=str(prod.get("nome", "")))
+                            cat_curr = str(prod.get("categoria", "Altro"))
+                            cat_opts = CATEGORIE_PRODOTTI if cat_curr in CATEGORIE_PRODOTTI else [cat_curr] + CATEGORIE_PRODOTTI
+                            e_cat = st.selectbox("Categoria", cat_opts, index=cat_opts.index(cat_curr))
 
-                        sr_col, act_col = st.columns(2)
-                        nuovo_sr = sr_col.checkbox(
-                            "Su richiesta",
-                            value=bool(prod.get("su_richiesta", False)),
-                            key=f"adm_sr_{prod['id']}",
-                        )
-                        if nuovo_sr != bool(prod.get("su_richiesta", False)):
-                            prod["su_richiesta"] = nuovo_sr
-                            salva_db_locale(db)
+                            e_p, e_s = st.columns(2)
+                            e_prezzo = e_p.number_input("Prezzo (€)", min_value=0.0, step=0.5, value=float(prod.get("prezzo", 0.0)))
+                            e_scorte = e_s.number_input("Scorte", min_value=0, step=1, value=int(prod.get("scorte", 0)))
 
-                        attivo = act_col.checkbox(
-                            "Attivo",
-                            value=bool(prod.get("attivo", True)),
-                            key=f"adm_act_{prod['id']}",
-                        )
-                        if attivo != bool(prod.get("attivo", True)):
-                            prod["attivo"] = attivo
-                            salva_db_locale(db)
+                            e_c1, e_c2 = st.columns(2)
+                            e_attivo = e_c1.checkbox("Attivo", value=bool(prod.get("attivo", True)))
+                            e_sr = e_c2.checkbox("Su richiesta", value=bool(prod.get("su_richiesta", False)))
 
-                        nuove_scorte = st.number_input(
-                            "Scorte",
-                            min_value=0,
-                            value=int(prod.get("scorte", 0)),
-                            key=f"adm_sc_{prod['id']}",
-                            disabled=bool(prod.get("su_richiesta", False)),
-                        )
-                        if not bool(prod.get("su_richiesta", False)) and nuove_scorte != int(prod.get("scorte", 0)):
-                            prod["scorte"] = int(nuove_scorte)
-                            salva_db_locale(db)
+                            e_c3, e_c4 = st.columns(2)
+                            e_sl = e_c3.checkbox("Senza lattosio", value=bool(prod.get("senza_lattosio", False)))
+                            e_sg = e_c4.checkbox("Senza glutine", value=bool(prod.get("senza_glutine", False)))
 
-                        nuova_foto = st.file_uploader(
-                            "Aggiorna foto (alta ris.)",
-                            type=["png", "jpg", "jpeg", "webp"],
-                            key=f"adm_foto_{prod['id']}",
-                        )
-                        if nuova_foto is not None:
-                            salvato = salva_foto_prodotto(prod["id"], nuova_foto)
-                            if salvato:
-                                prod["foto_path"] = salvato
-                                salva_db_locale(db)
-                                st.success("Foto aggiornata.")
-                                st.rerun()
+                            e_foto = st.file_uploader(
+                                "Sostituisci foto (alta ris.)",
+                                type=["png", "jpg", "jpeg", "webp"],
+                                key=f"adm_foto_{prod['id']}",
+                            )
+                            salva_edit = st.form_submit_button("💾 Salva modifiche articolo", type="primary")
+                            if salva_edit:
+                                if not e_nome.strip():
+                                    st.error("Il nome dell'articolo non può essere vuoto.")
+                                else:
+                                    prod["nome"] = e_nome.strip()
+                                    prod["categoria"] = e_cat
+                                    prod["prezzo"] = float(e_prezzo)
+                                    prod["scorte"] = int(e_scorte)
+                                    prod["attivo"] = bool(e_attivo)
+                                    prod["su_richiesta"] = bool(e_sr)
+                                    prod["senza_lattosio"] = bool(e_sl)
+                                    prod["senza_glutine"] = bool(e_sg)
+                                    if e_foto is not None:
+                                        salvato = salva_foto_prodotto(prod["id"], e_foto)
+                                        if salvato:
+                                            prod["foto_path"] = salvato
+                                    salva_db_locale(db)
+                                    st.success("Articolo aggiornato.")
+                                    st.rerun()
 
-                        if st.button("Elimina", key=f"adm_del_{prod['id']}", use_container_width=True):
+                        if st.button("🗑️ Elimina articolo", key=f"adm_del_{prod['id']}", use_container_width=True):
                             db["prodotti"] = [p for p in db["prodotti"] if p["id"] != prod["id"]]
                             salva_db_locale(db)
                             st.rerun()
@@ -1157,7 +1268,7 @@ def main() -> None:
         with tab_sync:
             gh = db.setdefault("github", {})
             gh["enabled_auto"] = st.checkbox(
-                "Sincronizzazione automatica in background ogni 10 minuti",
+                "Sincronizzazione automatica in background ogni 1 minuto",
                 value=bool(gh.get("enabled_auto", True)),
             )
             g1, g2 = st.columns(2)
