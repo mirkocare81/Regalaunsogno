@@ -19,6 +19,16 @@ from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, Tabl
 APP_TITLE = "Regaliamo un sogno!"
 DB_FILE = "database_ordini.json"
 PHOTOS_DIR = "product_photos"
+LOGO_CANDIDATES = [
+    "Logo.jpeg",
+    "logo.jpeg",
+    "Logo.jpg",
+    "logo.jpg",
+    "Logo.png",
+    "logo.png",
+    os.path.join(PHOTOS_DIR, "Logo.jpeg"),
+    os.path.join(PHOTOS_DIR, "logo.jpeg"),
+]
 DEFAULT_PIN = "1234"
 AUTO_SYNC_INTERVAL_SEC = 60  # 1 minuto
 STATI_ORDINE = ["Da preparare", "Pronto", "Consegnato"]
@@ -100,7 +110,7 @@ DEFAULT_PRODOTTI = [
 
 DEFAULT_BENEFICENZA = {
     "occhiello": "Cucina di una volta · Progetto solidale",
-    "titolo_landing": "Regaliamo un sogno!",
+    "titolo_landing": "Regala un sogno",
     "sottotitolo": "Piccole preparazioni di casa — biscotti, giardiniera e marmellate — trasformate in aiuto concreto.",
     "destinatario": "Associazione / Progetto solidale locale",
     "quota_devoluta_pct": 100,
@@ -121,6 +131,31 @@ _SYNC_STATE: Dict[str, Any] = {
     "last_status": None,
     "last_push_ts": 0.0,
 }
+
+
+def risolvi_logo_path() -> Optional[str]:
+    for cand in LOGO_CANDIDATES:
+        if cand and os.path.exists(cand):
+            return cand
+    return None
+
+
+def logo_to_data_uri(path: Optional[str]) -> Optional[str]:
+    if not path or not os.path.exists(path):
+        return None
+    ext = os.path.splitext(path)[1].lower()
+    mime = {
+        ".png": "image/png",
+        ".webp": "image/webp",
+        ".jpg": "image/jpeg",
+        ".jpeg": "image/jpeg",
+    }.get(ext, "image/jpeg")
+    try:
+        with open(path, "rb") as f:
+            b64 = base64.b64encode(f.read()).decode("ascii")
+        return f"data:{mime};base64,{b64}"
+    except Exception:
+        return None
 
 
 def applica_stile_cucina_antica() -> None:
@@ -165,6 +200,39 @@ def applica_stile_cucina_antica() -> None:
             padding: 26px 30px;
             margin-bottom: 18px;
             box-shadow: 0 6px 20px rgba(86, 68, 55, 0.06);
+        }
+
+        .hero-flex {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 24px;
+        }
+
+        .hero-testo {
+            flex: 1 1 auto;
+            min-width: 0;
+        }
+
+        .logo-hero-wrap {
+            flex: 0 0 auto;
+            width: 132px;
+            height: 132px;
+            border-radius: 50%;
+            overflow: hidden;
+            border: 3px solid var(--bordo);
+            background-color: #F6F1EA;
+            box-shadow: 0 6px 16px rgba(86, 68, 55, 0.12);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .logo-hero-wrap img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            display: block;
         }
 
         .occhiello-dispensa {
@@ -282,6 +350,16 @@ def applica_stile_cucina_antica() -> None:
             .hero-dispensa {
                 padding: 18px 18px;
                 border-radius: 12px;
+            }
+            .hero-flex {
+                flex-direction: column-reverse;
+                align-items: center;
+                text-align: center;
+                gap: 14px;
+            }
+            .logo-hero-wrap {
+                width: 108px;
+                height: 108px;
             }
             .titolo-dispensa {
                 font-size: 1.75rem;
@@ -921,16 +999,31 @@ def main() -> None:
     c3.metric("📜 Ordini ricevuti", len(ordini_all))
 
     if pagina == "🏡 Home":
+        logo_uri = logo_to_data_uri(risolvi_logo_path())
+        logo_html = (
+            f'<div class="logo-hero-wrap"><img src="{logo_uri}" alt="Logo Regala un sogno - La cucina di Rita" /></div>'
+            if logo_uri
+            else ""
+        )
+
         st.markdown(
             f"""
             <div class="hero-dispensa">
-                <div class="occhiello-dispensa">{benef.get("occhiello", DEFAULT_BENEFICENZA["occhiello"])}</div>
-                <h1 class="titolo-dispensa">{benef.get("titolo_landing", APP_TITLE)}</h1>
-                <p class="sottotitolo-dispensa">{benef.get("sottotitolo", DEFAULT_BENEFICENZA["sottotitolo"])}</p>
+                <div class="hero-flex">
+                    <div class="hero-testo">
+                        <div class="occhiello-dispensa">{html.escape(str(benef.get("occhiello", DEFAULT_BENEFICENZA["occhiello"])))}</div>
+                        <h1 class="titolo-dispensa">{html.escape(str(benef.get("titolo_landing", DEFAULT_BENEFICENZA["titolo_landing"])))}</h1>
+                        <p class="sottotitolo-dispensa">{html.escape(str(benef.get("sottotitolo", DEFAULT_BENEFICENZA["sottotitolo"])))}</p>
+                    </div>
+                    {logo_html}
+                </div>
             </div>
             """,
             unsafe_allow_html=True,
         )
+
+        if not logo_uri:
+            st.caption("💡 Suggerimento: inserisci `Logo.jpeg` nella cartella principale del progetto per mostrare il logo accanto al titolo.")
 
         ordini_bloccati, msg_blocco = verifica_blocco_ordini(db)
         if ordini_bloccati:
@@ -944,8 +1037,8 @@ def main() -> None:
             f"""
             <div class="box-causa">
                 <h3 style="margin-top:0;">A chi va il sostegno</h3>
-                <p><strong>Destinatario:</strong> {benef.get("destinatario", "")}</p>
-                <p style="margin-bottom:0;">{benef.get("descrizione_causa", "")}</p>
+                <p><strong>Destinatario:</strong> {html.escape(str(benef.get("destinatario", "")))}</p>
+                <p style="margin-bottom:0;">{html.escape(str(benef.get("descrizione_causa", "")))}</p>
             </div>
             """,
             unsafe_allow_html=True,
@@ -958,9 +1051,9 @@ def main() -> None:
                 st.markdown(
                     f"""
                     <div class="card-impatto">
-                        <div class="etichetta">{item.get("etichetta", "")}</div>
-                        <div class="valore">{item.get("valore", "")}</div>
-                        <div class="dettaglio">{item.get("dettaglio", "")}</div>
+                        <div class="etichetta">{html.escape(str(item.get("etichetta", "")))}</div>
+                        <div class="valore">{html.escape(str(item.get("valore", "")))}</div>
+                        <div class="dettaglio">{html.escape(str(item.get("dettaglio", "")))}</div>
                     </div>
                     """,
                     unsafe_allow_html=True,
