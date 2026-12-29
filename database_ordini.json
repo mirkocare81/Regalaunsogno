@@ -6,7 +6,7 @@
       "nome": "Frollini al burro",
       "categoria": "Biscotti",
       "prezzo": 6.0,
-      "scorte": 30,
+      "scorte": 27,
       "attivo": true,
       "foto_path": "",
       "su_richiesta": false
@@ -26,9 +26,9 @@
       "nome": "Giardiniera della casa",
       "categoria": "Giardiniere",
       "prezzo": 8.0,
-      "scorte": 20,
+      "scorte": 17,
       "attivo": true,
-      "foto_path": "",
+      "foto_path": "product_photos/p3.jpg",
       "su_richiesta": false
     },
     {
@@ -46,19 +46,62 @@
       "nome": "Confettura di fragole",
       "categoria": "Marmellate",
       "prezzo": 6.5,
-      "scorte": 20,
+      "scorte": 14,
       "attivo": true,
       "foto_path": "",
       "su_richiesta": false
     }
   ],
-  "ordini": [],
+  "ordini": [
+    {
+      "id": "ord_1798559965319",
+      "data": "2026-12-29 15:59:25",
+      "cliente": "Mirko Carè",
+      "telefono": "3348856125",
+      "indirizzo": "Via Dante 41/a Prevalle",
+      "note": "",
+      "categorie": [
+        "Biscotti",
+        "Giardiniere",
+        "Marmellate"
+      ],
+      "articoli": [
+        {
+          "prodotto_id": "p1",
+          "nome": "Frollini al burro",
+          "categoria": "Biscotti",
+          "prezzo": 6.0,
+          "quantita": 1,
+          "su_richiesta": false
+        },
+        {
+          "prodotto_id": "p3",
+          "nome": "Giardiniera della casa",
+          "categoria": "Giardiniere",
+          "prezzo": 8.0,
+          "quantita": 1,
+          "su_richiesta": false
+        },
+        {
+          "prodotto_id": "p5",
+          "nome": "Confettura di fragole",
+          "categoria": "Marmellate",
+          "prezzo": 6.5,
+          "quantita": 2,
+          "su_richiesta": false
+        }
+      ],
+      "quantita_totale": 4,
+      "totale": 27.0,
+      "stato": "Da preparare"
+    }
+  ],
   "beneficenza": {
     "occhiello": "Cucina di una volta · Progetto solidale",
     "titolo_landing": "Regaliamo un sogno!",
     "sottotitolo": "Piccole preparazioni di casa — biscotti, giardiniera e marmellate — trasformate in aiuto concreto.",
     "destinatario": "Associazione / Progetto solidale locale",
-    "quota_devoluta_pct": 100,
+    "quota_devoluta_pct": 90,
     "descrizione_causa": "Ogni vasetto e ogni scatola nascono dalla dispensa di famiglia con ingredienti semplici e tempo dedicato. Il ricavato sostiene direttamente le attività benefiche indicate qui sotto, con trasparenza e rendicontazione.",
     "dati_impatto": [
       {
