@@ -837,26 +837,35 @@ def main() -> None:
                                 st.session_state["carrello"][prod["id"]] = int(nuova_qty)
                             st.rerun()
 
-                        spunta_curr = spunte_ordine.get(prod["id"], {})
-                        default_sl = bool(spunta_curr.get("senza_lattosio", prod.get("senza_lattosio", False)))
-                        default_sg = bool(spunta_curr.get("senza_glutine", prod.get("senza_glutine", False)))
+                        mostra_sl = bool(prod.get("senza_lattosio", False))
+                        mostra_sg = bool(prod.get("senza_glutine", False))
 
-                        sc_l, sc_g = st.columns(2)
-                        sl_val = sc_l.checkbox(
-                            "Senza lattosio",
-                            value=default_sl,
-                            key=f"sl_{reset_seq}_{prod['id']}",
-                            disabled=ordini_bloccati,
-                        )
-                        sg_val = sc_g.checkbox(
-                            "Senza glutine",
-                            value=default_sg,
-                            key=f"sg_{reset_seq}_{prod['id']}",
-                            disabled=ordini_bloccati,
-                        )
+                        spunta_curr = spunte_ordine.get(prod["id"], {})
+                        sl_val = False
+                        sg_val = False
+
+                        if mostra_sl or mostra_sg:
+                            cols_diet = st.columns(2 if (mostra_sl and mostra_sg) else 1)
+                            col_idx = 0
+                            if mostra_sl:
+                                sl_val = cols_diet[col_idx].checkbox(
+                                    "Senza lattosio",
+                                    value=bool(spunta_curr.get("senza_lattosio", False)),
+                                    key=f"sl_{reset_seq}_{prod['id']}",
+                                    disabled=ordini_bloccati,
+                                )
+                                col_idx += 1
+                            if mostra_sg:
+                                sg_val = cols_diet[col_idx].checkbox(
+                                    "Senza glutine",
+                                    value=bool(spunta_curr.get("senza_glutine", False)),
+                                    key=f"sg_{reset_seq}_{prod['id']}",
+                                    disabled=ordini_bloccati,
+                                )
+
                         spunte_ordine[prod["id"]] = {
-                            "senza_lattosio": bool(sl_val),
-                            "senza_glutine": bool(sg_val),
+                            "senza_lattosio": bool(sl_val) if mostra_sl else False,
+                            "senza_glutine": bool(sg_val) if mostra_sg else False,
                         }
 
         st.divider()
@@ -876,8 +885,8 @@ def main() -> None:
                 totale_carrello += sub
                 pezzi_carrello += int(qty)
                 spunta_p = spunte_ordine.get(pid, {})
-                sl_p = bool(spunta_p.get("senza_lattosio", False))
-                sg_p = bool(spunta_p.get("senza_glutine", False))
+                sl_p = bool(spunta_p.get("senza_lattosio", False)) if bool(prod.get("senza_lattosio", False)) else False
+                sg_p = bool(spunta_p.get("senza_glutine", False)) if bool(prod.get("senza_glutine", False)) else False
                 righe_carrello.append({
                     "id": pid,
                     "nome": prod["nome"],
