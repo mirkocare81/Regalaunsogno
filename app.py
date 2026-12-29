@@ -31,6 +31,8 @@ DEFAULT_PRODOTTI = [
         "nome": "Frollini al burro",
         "categoria": "Biscotti",
         "prezzo": 6.0,
+        "peso_netto_g": 250,
+        "ingredienti": "Farina di grano tenero tipo 0, burro, zucchero, uova, lievito. Allergeni: glutine, latte, uova.",
         "scorte": 30,
         "attivo": True,
         "su_richiesta": False,
@@ -43,6 +45,8 @@ DEFAULT_PRODOTTI = [
         "nome": "Cantucci alle mandorle",
         "categoria": "Biscotti",
         "prezzo": 7.0,
+        "peso_netto_g": 250,
+        "ingredienti": "Farina di grano tenero, mandorle (22%), zucchero, uova. Allergeni: glutine, frutta a guscio (mandorle), uova.",
         "scorte": 25,
         "attivo": True,
         "su_richiesta": False,
@@ -55,6 +59,8 @@ DEFAULT_PRODOTTI = [
         "nome": "Giardiniera della casa",
         "categoria": "Giardiniere",
         "prezzo": 8.0,
+        "peso_netto_g": 310,
+        "ingredienti": "Carote, sedano, peperoni, cavolfiore, aceto di vino, olio EVO, sale. Allergeni: sedano.",
         "scorte": 20,
         "attivo": True,
         "su_richiesta": False,
@@ -67,6 +73,8 @@ DEFAULT_PRODOTTI = [
         "nome": "Marmellata di arance",
         "categoria": "Marmellate",
         "prezzo": 6.5,
+        "peso_netto_g": 240,
+        "ingredienti": "Arance biologiche, zucchero, succo di limone. Allergeni: nessuno dichiarato.",
         "scorte": 24,
         "attivo": True,
         "su_richiesta": False,
@@ -79,6 +87,8 @@ DEFAULT_PRODOTTI = [
         "nome": "Confettura di fragole",
         "categoria": "Marmellate",
         "prezzo": 6.5,
+        "peso_netto_g": 240,
+        "ingredienti": "Fragole, zucchero, succo di limone. Allergeni: nessuno dichiarato.",
         "scorte": 20,
         "attivo": True,
         "su_richiesta": False,
@@ -344,7 +354,9 @@ def estrai_voci_ordine(ordine: Dict[str, Any]) -> List[str]:
                 bool(a.get("senza_lattosio", False)),
                 bool(a.get("senza_glutine", False)),
             )
-            voci.append(f"{qta}× {nome}{tag_sr}{tag_diet}")
+            peso_g = int(a.get("peso_netto_g", 0) or 0)
+            tag_peso = f" · {peso_g}g" if peso_g > 0 else ""
+            voci.append(f"{qta}× {nome}{tag_peso}{tag_sr}{tag_diet}")
         return voci
     prodotto = str(ordine.get("prodotto", "") or "").strip()
     if prodotto:
@@ -401,7 +413,9 @@ def normalizza_db(raw: Any) -> Dict[str, Any]:
                 item.setdefault("su_richiesta", False)
                 item.setdefault("senza_lattosio", False)
                 item.setdefault("senza_glutine", False)
+                item.setdefault("ingredienti", "")
                 item["prezzo"] = float(item.get("prezzo", 0.0) or 0.0)
+                item["peso_netto_g"] = int(item.get("peso_netto_g", 0) or 0)
                 item["scorte"] = int(item.get("scorte", 0) or 0)
                 prods.append(item)
         base["prodotti"] = prods
@@ -574,6 +588,194 @@ def avvia_worker_sync_automatico() -> bool:
     t = threading.Thread(target=_loop, name="github-autosync-1m", daemon=True)
     t.start()
     return True
+
+
+def calcola_rendicontazione_prodotti(db: Dict[str, Any]) -> List[Dict[str, Any]]:
+    prodotti = db.get("prodotti") or []
+    ordini = db.get("ordini") or []
+    benef = db.get("beneficenza") or DEFAULT_BENEFICENZA
+    quota_pct = float(benef.get("quota_devoluta_pct", 100) or 100)
+
+    by_id: Dict[str, Dict[str, Any]] = {}
+    by_name: Dict[str, str] = {}
+
+    for p in prodotti:
+        pid = str(p.get("id", ""))
+        nome = str(p.get("nome", ""))
+        by_id[pid] = {
+            "id": pid,
+            "nome": nome,
+            "categoria": str(p.get("categoria", "Altro")),
+            "peso_netto_g": int(p.get("peso_netto_g", 0) or 0),
+            "prezzo_unitario": float(p.get("prezzo", 0.0) or 0.0),
+            "ingredienti": str(p.get("ingredienti", "") or ""),
+            "pezzi_venduti": 0,
+            "kg_venduti": 0.0,
+            "ricavato": 0.0,
+            "devoluto_stimato": 0.0,
+        }
+        if nome:
+            by_name[nome.strip().lower()] = pid
+
+    for o in ordini:
+        articoli = o.get("articoli") or []
+        for a in articoli:
+            qta = int(a.get("quantita", 0) or 0)
+            if qta <= 0:
+                continue
+            pid = str(a.get("prodotto_id", "") or "")
+            nome = str(a.get("nome", "") or "")
+            prezzo = float(a.get("prezzo", 0.0) or 0.0)
+            peso_g = int(a.get("peso_netto_g", 0) or 0)
+
+            target_key = pid if pid in by_id else by_name.get(nome.strip().lower(), "")
+            if not target_key:
+                target_key = pid or f"legacy_{nome.strip().lower()}"
+                by_id[target_key] = {
+                    "id": target_key,
+                    "nome": nome or "Articolo",
+                    "categoria": str(a.get("categoria", "Altro")),
+                    "peso_netto_g": peso_g,
+                    "prezzo_unitario": prezzo,
+                    "ingredienti": "",
+                    "pezzi_venduti": 0,
+                    "kg_venduti": 0.0,
+                    "ricavato": 0.0,
+                    "devoluto_stimato": 0.0,
+                }
+
+            entry = by_id[target_key]
+            if entry["peso_netto_g"] <= 0 and peso_g > 0:
+                entry["peso_netto_g"] = peso_g
+            peso_eff_g = entry["peso_netto_g"] if entry["peso_netto_g"] > 0 else peso_g
+
+            ric_riga = prezzo * qta
+            entry["pezzi_venduti"] += qta
+            entry["kg_venduti"] += (qta * peso_eff_g) / 1000.0
+            entry["ricavato"] += ric_riga
+
+    righe = list(by_id.values())
+    for r in righe:
+        r["devoluto_stimato"] = r["ricavato"] * (quota_pct / 100.0)
+
+    righe.sort(key=lambda x: (-x["ricavato"], x["nome"].lower()))
+    return righe
+
+
+def genera_pdf_rendicontazione(db: Dict[str, Any], righe: List[Dict[str, Any]]) -> bytes:
+    benef = db.get("beneficenza") or DEFAULT_BENEFICENZA
+    titolo = str(benef.get("titolo_landing") or APP_TITLE)
+    destinatario = str(benef.get("destinatario") or "Associazione / Progetto solidale")
+    quota_pct = float(benef.get("quota_devoluta_pct", 100) or 100)
+    descrizione = str(benef.get("descrizione_causa") or "")
+
+    tot_pezzi = sum(int(r["pezzi_venduti"]) for r in righe)
+    tot_kg = sum(float(r["kg_venduti"]) for r in righe)
+    tot_ricavato = sum(float(r["ricavato"]) for r in righe)
+    tot_devoluto = sum(float(r["devoluto_stimato"]) for r in righe)
+
+    buf = io.BytesIO()
+    doc = SimpleDocTemplate(buf, pagesize=A4, rightMargin=28, leftMargin=28, topMargin=30, bottomMargin=28)
+    styles = getSampleStyleSheet()
+
+    cell = styles["BodyText"].clone("RendCell")
+    cell.fontName = "Helvetica"
+    cell.fontSize = 8
+    cell.leading = 10
+
+    header = cell.clone("RendHeader")
+    header.fontName = "Helvetica-Bold"
+    header.textColor = colors.white
+
+    story = [
+        Paragraph(f"<b>{html.escape(titolo)}</b> — Rendicontazione Solidale", styles["Title"]),
+        Paragraph(
+            f"Data emissione: {datetime.now().strftime('%d/%m/%Y %H:%M')} · "
+            f"Destinatario: <b>{html.escape(destinatario)}</b> · Quota devoluta: <b>{quota_pct:.0f}%</b>",
+            styles["Normal"],
+        ),
+        Spacer(1, 8),
+    ]
+
+    if descrizione:
+        story.append(Paragraph(html.escape(descrizione), styles["Normal"]))
+        story.append(Spacer(1, 10))
+
+    summary_data = [
+        [
+            Paragraph("Articoli venduti", header),
+            Paragraph("Peso totale venduto", header),
+            Paragraph("Ricavato lordo", header),
+            Paragraph(f"Stimato devoluto ({quota_pct:.0f}%)", header),
+        ],
+        [
+            Paragraph(f"<b>{tot_pezzi}</b> pz", cell),
+            Paragraph(f"<b>{tot_kg:.3f} kg</b>", cell),
+            Paragraph(f"<b>€ {tot_ricavato:.2f}</b>", cell),
+            Paragraph(f"<b>€ {tot_devoluto:.2f}</b>", cell),
+        ],
+    ]
+    sum_tab = Table(summary_data, colWidths=[115, 125, 130, 168])
+    sum_tab.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#9C5A3C")),
+        ("BACKGROUND", (0, 1), (-1, 1), colors.HexColor("#FAF6F0")),
+        ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#C7B5A1")),
+        ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+        ("TOPPADDING", (0, 0), (-1, -1), 7),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
+    ]))
+    story.append(sum_tab)
+    story.append(Spacer(1, 14))
+
+    story.append(Paragraph("<b>Dettaglio per articolo</b>", styles["Heading3"]))
+    story.append(Spacer(1, 4))
+
+    rows = [[
+        Paragraph("Articolo", header),
+        Paragraph("Peso netto", header),
+        Paragraph("Pezzi", header),
+        Paragraph("Kg venduti", header),
+        Paragraph("Ricavato", header),
+        Paragraph("Devoluto", header),
+    ]]
+    for r in righe:
+        rows.append([
+            Paragraph(html.escape(r["nome"]), cell),
+            Paragraph(f"{int(r['peso_netto_g'])} g", cell),
+            Paragraph(str(int(r["pezzi_venduti"])), cell),
+            Paragraph(f"{float(r['kg_venduti']):.3f} kg", cell),
+            Paragraph(f"€ {float(r['ricavato']):.2f}", cell),
+            Paragraph(f"€ {float(r['devoluto_stimato']):.2f}", cell),
+        ])
+
+    tab = Table(rows, repeatRows=1, colWidths=[198, 68, 52, 74, 72, 74])
+    tab.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#6F5E53")),
+        ("GRID", (0, 0), (-1, -1), 0.4, colors.grey),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#F6F1EA")]),
+        ("ALIGN", (1, 1), (-1, -1), "RIGHT"),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("TOPPADDING", (0, 0), (-1, -1), 5),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+    ]))
+    story.append(tab)
+
+    ing_rows = [r for r in righe if str(r.get("ingredienti", "")).strip()]
+    if ing_rows:
+        story.append(Spacer(1, 14))
+        story.append(Paragraph("<b>Ingredienti e indicazioni allergeni</b>", styles["Heading3"]))
+        story.append(Spacer(1, 4))
+        for r in ing_rows:
+            story.append(
+                Paragraph(
+                    f"<b>{html.escape(r['nome'])}</b> ({int(r['peso_netto_g'])} g): {html.escape(r['ingredienti'])}",
+                    cell,
+                )
+            )
+            story.append(Spacer(1, 3))
+
+    doc.build(story)
+    return buf.getvalue()
 
 
 def genera_pdf_ordini(ordini: List[Dict[str, Any]], titolo_filtro: str) -> bytes:
@@ -810,10 +1012,17 @@ def main() -> None:
 
                         su_richiesta = bool(prod.get("su_richiesta", False))
                         disp_txt = "Su richiesta" if su_richiesta else f"Disponibili: {prod['scorte']}"
+                        peso_g = int(prod.get("peso_netto_g", 0) or 0)
+                        peso_txt = f" · {peso_g} g" if peso_g > 0 else ""
 
                         st.subheader(prod["nome"])
-                        st.caption(f"Categoria: {prod['categoria']} · {disp_txt}")
+                        st.caption(f"Categoria: {prod['categoria']}{peso_txt} · {disp_txt}")
                         st.markdown(f"**€ {float(prod['prezzo']):.2f}**")
+
+                        ingredienti_txt = str(prod.get("ingredienti", "") or "").strip()
+                        if ingredienti_txt:
+                            with st.expander("Ingredienti & allergeni"):
+                                st.write(ingredienti_txt)
 
                         max_q = 999 if su_richiesta else int(prod.get("scorte", 0))
                         if not su_richiesta and max_q <= 0:
@@ -892,6 +1101,7 @@ def main() -> None:
                     "nome": prod["nome"],
                     "categoria": prod["categoria"],
                     "prezzo": float(prod["prezzo"]),
+                    "peso_netto_g": int(prod.get("peso_netto_g", 0) or 0),
                     "quantita": int(qty),
                     "su_richiesta": bool(prod.get("su_richiesta", False)),
                     "senza_lattosio": sl_p,
@@ -905,7 +1115,8 @@ def main() -> None:
                     tag_sr = " *(su richiesta)*" if r["su_richiesta"] else ""
                     tag_diet = formatta_tag_dietetici(r["senza_lattosio"], r["senza_glutine"])
                     tag_diet_md = f" — *{tag_diet.strip()}*" if tag_diet else ""
-                    st.markdown(f"- {r['quantita']}× {r['nome']} ({r['categoria']}){tag_sr}{tag_diet_md} — € {r['subtotale']:.2f}")
+                    tag_peso = f" · {r['peso_netto_g']}g" if r["peso_netto_g"] > 0 else ""
+                    st.markdown(f"- {r['quantita']}× {r['nome']} ({r['categoria']}{tag_peso}){tag_sr}{tag_diet_md} — € {r['subtotale']:.2f}")
                 st.markdown(f"**Totale ordine: € {totale_carrello:.2f}** ({pezzi_carrello} articoli)")
             else:
                 st.info("Seleziona le quantità nei box prodotti qui sopra per comporre l'ordine.")
@@ -940,6 +1151,7 @@ def main() -> None:
                                 "nome": r["nome"],
                                 "categoria": r["categoria"],
                                 "prezzo": r["prezzo"],
+                                "peso_netto_g": r["peso_netto_g"],
                                 "quantita": r["quantita"],
                                 "su_richiesta": r["su_richiesta"],
                                 "senza_lattosio": r["senza_lattosio"],
@@ -965,6 +1177,7 @@ def main() -> None:
 
                         voci_popup = [
                             f"{a['quantita']}× {a['nome']}"
+                            + (f" · {int(a['peso_netto_g'])}g" if int(a.get("peso_netto_g", 0) or 0) > 0 else "")
                             + (" (su richiesta)" if a.get("su_richiesta") else "")
                             + formatta_tag_dietetici(
                                 bool(a.get("senza_lattosio", False)),
@@ -1001,9 +1214,10 @@ def main() -> None:
             st.session_state["admin_auth"] = False
             st.rerun()
 
-        tab_prod, tab_ord, tab_landing, tab_blocco, tab_sync = st.tabs([
+        tab_prod, tab_ord, tab_rend, tab_landing, tab_blocco, tab_sync = st.tabs([
             "🧺 Prodotti, Foto & Scorte",
             "📋 Lista Ordini & PDF",
+            "📊 Rendicontazione",
             "🏡 Landing & Beneficenza",
             "⛔ Blocco Ordini",
             "☁️ JSON & GitHub Sync",
@@ -1012,11 +1226,18 @@ def main() -> None:
         with tab_prod:
             st.markdown("### Aggiungi nuovo prodotto")
             with st.form("form_add_prod", clear_on_submit=True):
-                c_n, c_cat, c_pre, c_sc = st.columns([3, 1.8, 1.4, 1.4])
+                c_n, c_cat, c_pre, c_peso, c_sc = st.columns([2.6, 1.5, 1.2, 1.2, 1.2])
                 nome = c_n.text_input("Nome articolo")
                 categoria = c_cat.selectbox("Categoria", CATEGORIE_PRODOTTI)
                 prezzo = c_pre.number_input("Prezzo (€)", min_value=0.0, step=0.5, value=5.0)
+                peso_netto_g = c_peso.number_input("Peso netto (g)", min_value=0, step=10, value=250)
                 scorte = c_sc.number_input("Scorte iniziali", min_value=0, step=1, value=15)
+
+                ingredienti_new = st.text_area(
+                    "Ingredienti e indicazioni allergeni",
+                    height=75,
+                    placeholder="Es. Farina di grano tenero, burro, zucchero. Allergeni: glutine, latte.",
+                )
 
                 o1, o2, o3 = st.columns(3)
                 su_richiesta_new = o1.checkbox("Su richiesta", value=False)
@@ -1033,6 +1254,8 @@ def main() -> None:
                             "nome": nome.strip(),
                             "categoria": categoria,
                             "prezzo": float(prezzo),
+                            "peso_netto_g": int(peso_netto_g),
+                            "ingredienti": ingredienti_new.strip(),
                             "scorte": int(scorte),
                             "attivo": True,
                             "su_richiesta": bool(su_richiesta_new),
@@ -1046,7 +1269,7 @@ def main() -> None:
                     else:
                         st.error("Inserisci il nome dell'articolo.")
 
-            st.markdown("### Modifica articoli già creati, prezzi, foto e scorte")
+            st.markdown("### Modifica articoli già creati, peso netto, ingredienti, foto e scorte")
             p_cols = st.columns(2)
             for idx, prod in enumerate(list(db["prodotti"])):
                 with p_cols[idx % 2]:
@@ -1054,7 +1277,7 @@ def main() -> None:
                         foto_curr = prod.get("foto_path", "")
                         if foto_curr and os.path.exists(foto_curr):
                             st.image(foto_curr, use_container_width=True)
-                        st.write(f"**{prod['nome']}** ({prod['categoria']})")
+                        st.write(f"**{prod['nome']}** ({prod['categoria']} · {int(prod.get('peso_netto_g', 0) or 0)} g)")
 
                         with st.form(f"form_edit_prod_{prod['id']}"):
                             e_nome = st.text_input("Nome articolo", value=str(prod.get("nome", "")))
@@ -1062,9 +1285,16 @@ def main() -> None:
                             cat_opts = CATEGORIE_PRODOTTI if cat_curr in CATEGORIE_PRODOTTI else [cat_curr] + CATEGORIE_PRODOTTI
                             e_cat = st.selectbox("Categoria", cat_opts, index=cat_opts.index(cat_curr))
 
-                            e_p, e_s = st.columns(2)
+                            e_p, e_g, e_s = st.columns(3)
                             e_prezzo = e_p.number_input("Prezzo (€)", min_value=0.0, step=0.5, value=float(prod.get("prezzo", 0.0)))
+                            e_peso = e_g.number_input("Peso netto (g)", min_value=0, step=10, value=int(prod.get("peso_netto_g", 0) or 0))
                             e_scorte = e_s.number_input("Scorte", min_value=0, step=1, value=int(prod.get("scorte", 0)))
+
+                            e_ing = st.text_area(
+                                "Ingredienti e allergeni",
+                                value=str(prod.get("ingredienti", "") or ""),
+                                height=72,
+                            )
 
                             e_c1, e_c2 = st.columns(2)
                             e_attivo = e_c1.checkbox("Attivo", value=bool(prod.get("attivo", True)))
@@ -1087,6 +1317,8 @@ def main() -> None:
                                     prod["nome"] = e_nome.strip()
                                     prod["categoria"] = e_cat
                                     prod["prezzo"] = float(e_prezzo)
+                                    prod["peso_netto_g"] = int(e_peso)
+                                    prod["ingredienti"] = e_ing.strip()
                                     prod["scorte"] = int(e_scorte)
                                     prod["attivo"] = bool(e_attivo)
                                     prod["su_richiesta"] = bool(e_sr)
@@ -1191,6 +1423,45 @@ def main() -> None:
                             db["ordini"] = [o for o in db["ordini"] if o["id"] != ord_item["id"]]
                             salva_db_locale(db)
                             st.rerun()
+
+        with tab_rend:
+            st.markdown("### Rendicontazione per articolo")
+            righe_rend = calcola_rendicontazione_prodotti(db)
+            tot_kg_rend = sum(float(r["kg_venduti"]) for r in righe_rend)
+            tot_ric_rend = sum(float(r["ricavato"]) for r in righe_rend)
+            tot_dev_rend = sum(float(r["devoluto_stimato"]) for r in righe_rend)
+
+            r1, r2, r3 = st.columns(3)
+            r1.metric("⚖️ Kg totali venduti", f"{tot_kg_rend:.3f} kg")
+            r2.metric("💶 Ricavato totale", f"€ {tot_ric_rend:.2f}")
+            r3.metric(f"💛 Devoluto ({quota_pct:.0f}%)", f"€ {tot_dev_rend:.2f}")
+
+            st.download_button(
+                "📥 Scarica PDF Rendicontazione (per clienti / sostenitori)",
+                data=genera_pdf_rendicontazione(db, righe_rend),
+                file_name=f"rendicontazione_{datetime.now().strftime('%Y%m%d_%H%M')}.pdf",
+                mime="application/pdf",
+                type="primary",
+                use_container_width=True,
+            )
+
+            st.dataframe(
+                [
+                    {
+                        "Articolo": r["nome"],
+                        "Categoria": r["categoria"],
+                        "Peso netto (g)": int(r["peso_netto_g"]),
+                        "Pezzi venduti": int(r["pezzi_venduti"]),
+                        "Kg venduti": round(float(r["kg_venduti"]), 3),
+                        "Prezzo unit. (€)": round(float(r["prezzo_unitario"]), 2),
+                        "Ricavato (€)": round(float(r["ricavato"]), 2),
+                        f"Devoluto {quota_pct:.0f}% (€)": round(float(r["devoluto_stimato"]), 2),
+                    }
+                    for r in righe_rend
+                ],
+                use_container_width=True,
+                hide_index=True,
+            )
 
         with tab_landing:
             st.markdown("### Testi e dati della Landing Page")
