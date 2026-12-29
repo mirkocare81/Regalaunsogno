@@ -8,7 +8,7 @@
       "prezzo": 6.0,
       "scorte": 27,
       "attivo": true,
-      "foto_path": "",
+      "foto_path": "product_photos/p1.jpg",
       "su_richiesta": false
     },
     {
@@ -16,7 +16,7 @@
       "nome": "Cantucci alle mandorle",
       "categoria": "Biscotti",
       "prezzo": 7.0,
-      "scorte": 25,
+      "scorte": 19,
       "attivo": true,
       "foto_path": "product_photos/p2.jpg",
       "su_richiesta": false
@@ -38,7 +38,7 @@
       "prezzo": 6.5,
       "scorte": 24,
       "attivo": true,
-      "foto_path": "",
+      "foto_path": "product_photos/p4.jpg",
       "su_richiesta": false
     },
     {
@@ -48,11 +48,59 @@
       "prezzo": 6.5,
       "scorte": 14,
       "attivo": true,
-      "foto_path": "",
+      "foto_path": "product_photos/p5.png",
       "su_richiesta": false
     }
   ],
   "ordini": [
+    {
+      "id": "ord_1798562176958",
+      "data": "2026-12-29 16:36:16",
+      "cliente": "Elisa Bonomini",
+      "telefono": "3357418106",
+      "indirizzo": "VIa Industriale 6, Prevalle",
+      "note": "",
+      "categorie": [
+        "Biscotti"
+      ],
+      "articoli": [
+        {
+          "prodotto_id": "p2",
+          "nome": "Cantucci alle mandorle",
+          "categoria": "Biscotti",
+          "prezzo": 7.0,
+          "quantita": 3,
+          "su_richiesta": false
+        }
+      ],
+      "quantita_totale": 3,
+      "totale": 21.0,
+      "stato": "Da preparare"
+    },
+    {
+      "id": "ord_1798562165261",
+      "data": "2026-12-29 16:36:05",
+      "cliente": "Elisa Bonomini",
+      "telefono": "3357418106",
+      "indirizzo": "VIa Industriale 6, Prevalle",
+      "note": "",
+      "categorie": [
+        "Biscotti"
+      ],
+      "articoli": [
+        {
+          "prodotto_id": "p2",
+          "nome": "Cantucci alle mandorle",
+          "categoria": "Biscotti",
+          "prezzo": 7.0,
+          "quantita": 3,
+          "su_richiesta": false
+        }
+      ],
+      "quantita_totale": 3,
+      "totale": 21.0,
+      "stato": "Da preparare"
+    },
     {
       "id": "ord_1798559965319",
       "data": "2026-12-29 15:59:25",
