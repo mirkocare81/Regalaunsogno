@@ -9,8 +9,8 @@
       "scorte": 26,
       "attivo": true,
       "foto_path": "product_photos/p1.jpg",
-      "su_richiesta": false,
-      "senza_lattosio": false,
+      "su_richiesta": true,
+      "senza_lattosio": true,
       "senza_glutine": false
     },
     {
@@ -21,8 +21,8 @@
       "scorte": 17,
       "attivo": true,
       "foto_path": "product_photos/p2.jpg",
-      "su_richiesta": false,
-      "senza_lattosio": false,
+      "su_richiesta": true,
+      "senza_lattosio": true,
       "senza_glutine": false
     },
     {
