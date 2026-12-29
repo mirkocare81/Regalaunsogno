@@ -35,7 +35,7 @@
       "foto_path": "product_photos/p3.jpg",
       "su_richiesta": false,
       "senza_lattosio": false,
-      "senza_glutine": false
+      "senza_glutine": true
     },
     {
       "id": "p4",
