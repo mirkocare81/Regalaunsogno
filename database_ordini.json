@@ -53,37 +53,6 @@
     }
   ],
   "ordini": [],
-  "beneficenza": {
-    "occhiello": "Cucina di una volta · Progetto solidale",
-    "titolo_landing": "Regaliamo un sogno!",
-    "sottotitolo": "Piccole preparazioni di casa — biscotti, giardiniera e marmellate — trasformate in aiuto concreto.",
-    "destinatario": "Associazione / Progetto solidale locale",
-    "quota_devoluta_pct": 100,
-    "descrizione_causa": "Ogni vasetto e ogni scatola nascono dalla dispensa di famiglia con ingredienti semplici e tempo dedicato. Il ricavato sostiene direttamente le attività benefiche indicate qui sotto, con trasparenza e rendicontazione.",
-    "dati_impatto": [
-      {
-        "etichetta": "Quota devoluta",
-        "valore": "100%",
-        "dettaglio": "Sul ricavato degli ordini solidali"
-      },
-      {
-        "etichetta": "Ambito di sostegno",
-        "valore": "Famiglie & Scuola",
-        "dettaglio": "Spese alimentari e materiali"
-      },
-      {
-        "etichetta": "Trasparenza",
-        "valore": "PDF & JSON",
-        "dettaglio": "Registro ordini tracciato e sincronizzato"
-      }
-    ]
-  },
-  "blocco_ordini": {
-    "attivo": false,
-    "inizio": "",
-    "fine": "",
-    "messaggio": "Gli ordini sono temporaneamente sospesi per il periodo indicato."
-  },
   "github": {
     "enabled_auto": true,
     "token": "",
