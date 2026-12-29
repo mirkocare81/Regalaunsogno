@@ -1,0 +1,54 @@
+{
+  "admin_pin": "1234",
+  "prodotti": [
+    {
+      "id": "p1",
+      "nome": "Frollini al burro",
+      "categoria": "Biscotti",
+      "prezzo": 6,
+      "scorte": 30,
+      "attivo": true
+    },
+    {
+      "id": "p2",
+      "nome": "Cantucci alle mandorle",
+      "categoria": "Biscotti",
+      "prezzo": 7,
+      "scorte": 25,
+      "attivo": true
+    },
+    {
+      "id": "p3",
+      "nome": "Giardiniera della casa",
+      "categoria": "Giardiniere",
+      "prezzo": 8,
+      "scorte": 20,
+      "attivo": true
+    },
+    {
+      "id": "p4",
+      "nome": "Marmellata di arance",
+      "categoria": "Marmellate",
+      "prezzo": 6.5,
+      "scorte": 24,
+      "attivo": true
+    },
+    {
+      "id": "p5",
+      "nome": "Confettura di fragole",
+      "categoria": "Marmellate",
+      "prezzo": 6.5,
+      "scorte": 20,
+      "attivo": true
+    }
+  ],
+  "ordini": [],
+  "github": {
+    "enabled_auto": true,
+    "token": "",
+    "owner": "",
+    "repo": "",
+    "path": "database_ordini.json",
+    "branch": "main"
+  }
+}
