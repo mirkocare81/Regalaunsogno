@@ -507,10 +507,21 @@ def main() -> None:
         st.session_state["admin_auth"] = False
     if "carrello" not in st.session_state:
         st.session_state["carrello"] = {}
-    if "pagina_nav" not in st.session_state:
-        st.session_state["pagina_nav"] = "🏡 Home"
+    if "pagina_target" not in st.session_state:
+        st.session_state["pagina_target"] = "🏡 Home"
     if "github_token_runtime" not in st.session_state:
         st.session_state["github_token_runtime"] = ""
+
+    # Sincronizza la radio prima di istanziare il widget per evitare StreamlitWidgetAlreadyInstantiatedError
+    if st.session_state.get("pagina_nav") != st.session_state["pagina_target"]:
+        st.session_state["pagina_nav"] = st.session_state["pagina_target"]
+
+    pagina = st.sidebar.radio(
+        "Dispensa & Menu",
+        ["🏡 Home", "🧺 Ordina", "🔐 Pannello Admin"],
+        key="pagina_nav",
+    )
+    st.session_state["pagina_target"] = pagina
 
     db: Dict[str, Any] = st.session_state["db"]
     ordini_all = db.get("ordini", [])
@@ -519,12 +530,6 @@ def main() -> None:
     benef = db.get("beneficenza") or DEFAULT_BENEFICENZA
     quota_pct = float(benef.get("quota_devoluta_pct", 100) or 100)
     stimato_beneficenza = totale_raccolto * (quota_pct / 100.0)
-
-    pagina = st.sidebar.radio(
-        "Dispensa & Menu",
-        ["🏡 Home", "🧺 Ordina", "🔐 Pannello Admin"],
-        key="pagina_nav",
-    )
 
     c1, c2, c3 = st.columns(3)
     c1.metric("🫙 Valore raccolto", f"€ {totale_raccolto:.2f}", f"Stimato devoluto ({quota_pct:.0f}%): € {stimato_beneficenza:.2f}")
@@ -548,7 +553,7 @@ def main() -> None:
             st.warning(f"⛔ {msg_blocco}")
 
         if st.button("🧺 Vai al banco degli ordini", type="primary"):
-            st.session_state["pagina_nav"] = "🧺 Ordina"
+            st.session_state["pagina_target"] = "🧺 Ordina"
             st.rerun()
 
         st.markdown(
@@ -585,6 +590,7 @@ def main() -> None:
         if ordini_bloccati:
             st.warning(f"⛔ {msg_blocco}")
 
+        # Solo dati personali in testa all'ordine (senza riepilogo né bottone conferma qui)
         with st.container(border=True):
             st.subheader("📝 Dati per la consegna (una sola volta per l'ordine)")
             d1, d2 = st.columns(2)
@@ -593,6 +599,64 @@ def main() -> None:
             indirizzo = st.text_input("Indirizzo di consegna *", key="ordine_indirizzo", disabled=ordini_bloccati)
             note = st.text_area("Note (opzionale)", height=68, key="ordine_note", disabled=ordini_bloccati)
 
+        st.divider()
+
+        prodotti_attivi = [p for p in db["prodotti"] if p.get("attivo", True)]
+        categorie = ["Tutte"] + sorted({p.get("categoria", "Altro") for p in prodotti_attivi})
+        cat_scelta = st.selectbox("Filtra per categoria", categorie)
+
+        filtrati = (
+            prodotti_attivi
+            if cat_scelta == "Tutte"
+            else [p for p in prodotti_attivi if p.get("categoria") == cat_scelta]
+        )
+
+        if not filtrati:
+            st.info("Nessun articolo disponibile in questa categoria al momento.")
+        else:
+            cols = st.columns(3)
+            for idx, prod in enumerate(filtrati):
+                with cols[idx % 3]:
+                    with st.container(border=True):
+                        foto = prod.get("foto_path", "")
+                        if foto and os.path.exists(foto):
+                            st.image(foto, use_container_width=True)
+                        else:
+                            st.caption("📷 Foto non ancora caricata")
+
+                        su_richiesta = bool(prod.get("su_richiesta", False))
+                        disp_txt = "Su richiesta" if su_richiesta else f"Disponibili: {prod['scorte']}"
+
+                        st.subheader(prod["nome"])
+                        st.caption(f"Categoria: {prod['categoria']} · {disp_txt}")
+                        st.markdown(f"**€ {float(prod['prezzo']):.2f}**")
+
+                        max_q = 999 if su_richiesta else int(prod.get("scorte", 0))
+                        if not su_richiesta and max_q <= 0:
+                            st.warning("Esaurito")
+                            continue
+
+                        qty_attuale = int(st.session_state["carrello"].get(prod["id"], 0))
+                        qty_attuale = min(qty_attuale, max_q)
+                        nuova_qty = st.number_input(
+                            "Quantità nell'ordine",
+                            min_value=0,
+                            max_value=max_q,
+                            value=qty_attuale,
+                            key=f"cart_{prod['id']}",
+                            disabled=ordini_bloccati,
+                        )
+                        if nuova_qty != qty_attuale:
+                            if nuova_qty == 0:
+                                st.session_state["carrello"].pop(prod["id"], None)
+                            else:
+                                st.session_state["carrello"][prod["id"]] = int(nuova_qty)
+                            st.rerun()
+
+        # Riepilogo e bottone di conferma ordine a fondo pagina
+        st.divider()
+        with st.container(border=True):
+            st.subheader("🧾 Riepilogo e conferma ordine")
             carrello: Dict[str, int] = st.session_state["carrello"]
             prodotti_by_id = {p["id"]: p for p in db["prodotti"]}
             righe_carrello = []
@@ -617,13 +681,12 @@ def main() -> None:
                 })
 
             if righe_carrello:
-                st.markdown("**Riepilogo articoli nel tuo ordine:**")
                 for r in righe_carrello:
                     tag_sr = " *(su richiesta)*" if r["su_richiesta"] else ""
                     st.write(f"• {r['quantita']}× {r['nome']} ({r['categoria']}){tag_sr} — € {r['subtotale']:.2f}")
                 st.markdown(f"**Totale ordine: € {totale_carrello:.2f}** ({pezzi_carrello} articoli)")
             else:
-                st.info("Seleziona le quantità nei box prodotti qui sotto per comporre l'ordine.")
+                st.info("Seleziona le quantità nei box prodotti qui sopra per comporre l'ordine.")
 
             col_inv, col_svuota = st.columns([2, 1])
             if col_inv.button(
@@ -633,7 +696,7 @@ def main() -> None:
                 disabled=ordini_bloccati,
             ):
                 if not cliente.strip() or not telefono.strip() or not indirizzo.strip():
-                    st.error("Compila Nome, Telefono e Indirizzo di consegna.")
+                    st.error("Compila Nome, Telefono e Indirizzo di consegna in testa all'ordine.")
                 elif not righe_carrello:
                     st.error("Aggiungi almeno un articolo all'ordine.")
                 else:
@@ -681,61 +744,6 @@ def main() -> None:
             if col_svuota.button("🗑️ Svuota selezione", use_container_width=True, disabled=ordini_bloccati):
                 st.session_state["carrello"] = {}
                 st.rerun()
-
-        st.divider()
-
-        prodotti_attivi = [p for p in db["prodotti"] if p.get("attivo", True)]
-        categorie = ["Tutte"] + sorted({p.get("categoria", "Altro") for p in prodotti_attivi})
-        cat_scelta = st.selectbox("Filtra per categoria", categorie)
-
-        filtrati = (
-            prodotti_attivi
-            if cat_scelta == "Tutte"
-            else [p for p in prodotti_attivi if p.get("categoria") == cat_scelta]
-        )
-
-        if not filtrati:
-            st.info("Nessun articolo disponibile in questa categoria al momento.")
-            return
-
-        cols = st.columns(3)
-        for idx, prod in enumerate(filtrati):
-            with cols[idx % 3]:
-                with st.container(border=True):
-                    foto = prod.get("foto_path", "")
-                    if foto and os.path.exists(foto):
-                        st.image(foto, use_container_width=True)
-                    else:
-                        st.caption("📷 Foto non ancora caricata")
-
-                    su_richiesta = bool(prod.get("su_richiesta", False))
-                    disp_txt = "Su richiesta" if su_richiesta else f"Disponibili: {prod['scorte']}"
-
-                    st.subheader(prod["nome"])
-                    st.caption(f"Categoria: {prod['categoria']} · {disp_txt}")
-                    st.markdown(f"**€ {float(prod['prezzo']):.2f}**")
-
-                    max_q = 999 if su_richiesta else int(prod.get("scorte", 0))
-                    if not su_richiesta and max_q <= 0:
-                        st.warning("Esaurito")
-                        continue
-
-                    qty_attuale = int(st.session_state["carrello"].get(prod["id"], 0))
-                    qty_attuale = min(qty_attuale, max_q)
-                    nuova_qty = st.number_input(
-                        "Quantità nell'ordine",
-                        min_value=0,
-                        max_value=max_q,
-                        value=qty_attuale,
-                        key=f"cart_{prod['id']}",
-                        disabled=ordini_bloccati,
-                    )
-                    if nuova_qty != qty_attuale:
-                        if nuova_qty == 0:
-                            st.session_state["carrello"].pop(prod["id"], None)
-                        else:
-                            st.session_state["carrello"][prod["id"]] = int(nuova_qty)
-                        st.rerun()
 
     else:
         st.title("🔐 Pannello Amministratore")
