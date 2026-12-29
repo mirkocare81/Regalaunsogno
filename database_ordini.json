@@ -5,25 +5,31 @@
       "id": "p1",
       "nome": "Frollini al burro",
       "categoria": "Biscotti",
-      "prezzo": 6,
+      "prezzo": 6.0,
       "scorte": 30,
-      "attivo": true
+      "attivo": true,
+      "foto_path": "",
+      "su_richiesta": false
     },
     {
       "id": "p2",
       "nome": "Cantucci alle mandorle",
       "categoria": "Biscotti",
-      "prezzo": 7,
+      "prezzo": 7.0,
       "scorte": 25,
-      "attivo": true
+      "attivo": true,
+      "foto_path": "",
+      "su_richiesta": false
     },
     {
       "id": "p3",
       "nome": "Giardiniera della casa",
       "categoria": "Giardiniere",
-      "prezzo": 8,
+      "prezzo": 8.0,
       "scorte": 20,
-      "attivo": true
+      "attivo": true,
+      "foto_path": "",
+      "su_richiesta": false
     },
     {
       "id": "p4",
@@ -31,7 +37,9 @@
       "categoria": "Marmellate",
       "prezzo": 6.5,
       "scorte": 24,
-      "attivo": true
+      "attivo": true,
+      "foto_path": "",
+      "su_richiesta": false
     },
     {
       "id": "p5",
@@ -39,15 +47,48 @@
       "categoria": "Marmellate",
       "prezzo": 6.5,
       "scorte": 20,
-      "attivo": true
+      "attivo": true,
+      "foto_path": "",
+      "su_richiesta": false
     }
   ],
   "ordini": [],
+  "beneficenza": {
+    "occhiello": "Cucina di una volta · Progetto solidale",
+    "titolo_landing": "Regaliamo un sogno!",
+    "sottotitolo": "Piccole preparazioni di casa — biscotti, giardiniera e marmellate — trasformate in aiuto concreto.",
+    "destinatario": "Associazione / Progetto solidale locale",
+    "quota_devoluta_pct": 100,
+    "descrizione_causa": "Ogni vasetto e ogni scatola nascono dalla dispensa di famiglia con ingredienti semplici e tempo dedicato. Il ricavato sostiene direttamente le attività benefiche indicate qui sotto, con trasparenza e rendicontazione.",
+    "dati_impatto": [
+      {
+        "etichetta": "Quota devoluta",
+        "valore": "100%",
+        "dettaglio": "Sul ricavato degli ordini solidali"
+      },
+      {
+        "etichetta": "Ambito di sostegno",
+        "valore": "Famiglie & Scuola",
+        "dettaglio": "Spese alimentari e materiali"
+      },
+      {
+        "etichetta": "Trasparenza",
+        "valore": "PDF & JSON",
+        "dettaglio": "Registro ordini tracciato e sincronizzato"
+      }
+    ]
+  },
+  "blocco_ordini": {
+    "attivo": false,
+    "inizio": "",
+    "fine": "",
+    "messaggio": "Gli ordini sono temporaneamente sospesi per il periodo indicato."
+  },
   "github": {
     "enabled_auto": true,
     "token": "",
-    "owner": "",
-    "repo": "",
+    "owner": "mirkocare81",
+    "repo": "Regalaunsogno",
     "path": "database_ordini.json",
     "branch": "main"
   }
