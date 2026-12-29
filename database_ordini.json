@@ -18,7 +18,7 @@
       "prezzo": 7.0,
       "scorte": 25,
       "attivo": true,
-      "foto_path": "",
+      "foto_path": "product_photos/p2.jpg",
       "su_richiesta": false
     },
     {
