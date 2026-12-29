@@ -11,7 +11,9 @@
       "foto_path": "product_photos/p1.jpg",
       "su_richiesta": true,
       "senza_lattosio": true,
-      "senza_glutine": false
+      "senza_glutine": false,
+      "ingredienti": "",
+      "peso_netto_g": 250
     },
     {
       "id": "p2",
@@ -23,7 +25,9 @@
       "foto_path": "product_photos/p2.jpg",
       "su_richiesta": true,
       "senza_lattosio": true,
-      "senza_glutine": false
+      "senza_glutine": false,
+      "ingredienti": "",
+      "peso_netto_g": 0
     },
     {
       "id": "p3",
@@ -35,7 +39,9 @@
       "foto_path": "product_photos/p3.jpg",
       "su_richiesta": false,
       "senza_lattosio": false,
-      "senza_glutine": true
+      "senza_glutine": true,
+      "ingredienti": "",
+      "peso_netto_g": 0
     },
     {
       "id": "p4",
@@ -47,7 +53,9 @@
       "foto_path": "product_photos/p4.jpg",
       "su_richiesta": false,
       "senza_lattosio": false,
-      "senza_glutine": false
+      "senza_glutine": false,
+      "ingredienti": "",
+      "peso_netto_g": 0
     },
     {
       "id": "p5",
@@ -59,7 +67,9 @@
       "foto_path": "product_photos/p5.png",
       "su_richiesta": false,
       "senza_lattosio": false,
-      "senza_glutine": false
+      "senza_glutine": false,
+      "ingredienti": "",
+      "peso_netto_g": 0
     }
   ],
   "ordini": [
