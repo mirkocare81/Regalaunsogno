@@ -34,7 +34,7 @@
       "nome": "Giardiniera della casa",
       "categoria": "Giardiniere",
       "prezzo": 8.0,
-      "scorte": 13,
+      "scorte": 11,
       "attivo": true,
       "foto_path": "product_photos/p3.jpg",
       "su_richiesta": false,
@@ -48,7 +48,7 @@
       "nome": "Marmellata di arance",
       "categoria": "Marmellate",
       "prezzo": 6.5,
-      "scorte": 24,
+      "scorte": 21,
       "attivo": true,
       "foto_path": "product_photos/p4.jpg",
       "su_richiesta": false,
@@ -73,6 +73,57 @@
     }
   ],
   "ordini": [
+    {
+      "id": "ord_1798623252145",
+      "data": "2026-12-30 09:34:12",
+      "cliente": "Ivan",
+      "telefono": "335259298",
+      "indirizzo": "Corso sempione 5",
+      "note": "",
+      "categorie": [
+        "Biscotti",
+        "Giardiniere",
+        "Marmellate"
+      ],
+      "articoli": [
+        {
+          "prodotto_id": "p1",
+          "nome": "Frollini al burro",
+          "categoria": "Biscotti",
+          "prezzo": 6.0,
+          "peso_netto_g": 250,
+          "quantita": 1,
+          "su_richiesta": true,
+          "senza_lattosio": false,
+          "senza_glutine": false
+        },
+        {
+          "prodotto_id": "p4",
+          "nome": "Marmellata di arance",
+          "categoria": "Marmellate",
+          "prezzo": 6.5,
+          "peso_netto_g": 0,
+          "quantita": 3,
+          "su_richiesta": false,
+          "senza_lattosio": false,
+          "senza_glutine": false
+        },
+        {
+          "prodotto_id": "p3",
+          "nome": "Giardiniera della casa",
+          "categoria": "Giardiniere",
+          "prezzo": 8.0,
+          "peso_netto_g": 500,
+          "quantita": 2,
+          "su_richiesta": false,
+          "senza_lattosio": false,
+          "senza_glutine": false
+        }
+      ],
+      "quantita_totale": 6,
+      "totale": 41.5,
+      "stato": "Da preparare"
+    },
     {
       "id": "ord_1798563503673",
       "data": "2026-12-29 16:58:23",
