@@ -509,44 +509,6 @@
       "dati_anagrafici": {}
     }
   ],
-  "campi_intestazione": [
-    {
-      "id": "cliente",
-      "etichetta": "Nome e cognome",
-      "tipo": "text",
-      "obbligatorio": true,
-      "attivo": true,
-      "placeholder": "Es. Giulia Rossi",
-      "fisso": true
-    },
-    {
-      "id": "telefono",
-      "etichetta": "Telefono",
-      "tipo": "tel",
-      "obbligatorio": true,
-      "attivo": true,
-      "placeholder": "Es. 333 1234567",
-      "fisso": false
-    },
-    {
-      "id": "indirizzo",
-      "etichetta": "Indirizzo di consegna",
-      "tipo": "text",
-      "obbligatorio": true,
-      "attivo": true,
-      "placeholder": "Via, numero civico, città",
-      "fisso": false
-    },
-    {
-      "id": "note",
-      "etichetta": "Note",
-      "tipo": "textarea",
-      "obbligatorio": false,
-      "attivo": true,
-      "placeholder": "Preferenze di consegna, citofono, dedica...",
-      "fisso": false
-    }
-  ],
   "beneficenza": {
     "occhiello": "Cucina di una volta · Progetto solidale",
     "titolo_landing": "Regala un sogno!",
