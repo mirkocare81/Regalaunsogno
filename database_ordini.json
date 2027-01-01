@@ -34,7 +34,7 @@
       "nome": "Giardiniera della casa",
       "categoria": "Giardiniere",
       "prezzo": 8.0,
-      "scorte": 8,
+      "scorte": 7,
       "attivo": true,
       "foto_path": "product_photos/p3.jpeg",
       "su_richiesta": false,
@@ -78,7 +78,7 @@
       "prezzo": 10.0,
       "peso_netto_g": 250,
       "ingredienti": "sdgfsdgadsgadfg",
-      "scorte": 15,
+      "scorte": 14,
       "attivo": true,
       "su_richiesta": false,
       "senza_lattosio": false,
@@ -87,6 +87,77 @@
     }
   ],
   "ordini": [
+    {
+      "id": "ord_1798824231536",
+      "data": "2027-01-01 17:23:51",
+      "cliente": "Lorenzo Carè",
+      "telefono": "3348856125",
+      "indirizzo": "Via Dante 41/a",
+      "note": "",
+      "dati_anagrafici": {
+        "cliente": "Lorenzo Carè",
+        "telefono": "3348856125",
+        "indirizzo": "Via Dante 41/a",
+        "note": ""
+      },
+      "categorie": [
+        "Biscotti",
+        "Giardiniere"
+      ],
+      "articoli": [
+        {
+          "prodotto_id": "p1",
+          "nome": "Frollini al burro",
+          "categoria": "Biscotti",
+          "prezzo": 6.0,
+          "peso_netto_g": 250,
+          "ingredienti": "Farina 00 - Burro - Zucchero - Uova - Vaniglia - Sale",
+          "quantita": 1,
+          "su_richiesta": true,
+          "senza_lattosio": false,
+          "senza_glutine": false
+        },
+        {
+          "prodotto_id": "p2",
+          "nome": "Cantucci alle mandorle",
+          "categoria": "Biscotti",
+          "prezzo": 7.0,
+          "peso_netto_g": 0,
+          "ingredienti": "",
+          "quantita": 1,
+          "su_richiesta": true,
+          "senza_lattosio": false,
+          "senza_glutine": false
+        },
+        {
+          "prodotto_id": "p3",
+          "nome": "Giardiniera della casa",
+          "categoria": "Giardiniere",
+          "prezzo": 8.0,
+          "peso_netto_g": 500,
+          "ingredienti": "",
+          "quantita": 1,
+          "su_richiesta": false,
+          "senza_lattosio": false,
+          "senza_glutine": false
+        },
+        {
+          "prodotto_id": "p_1798811545860",
+          "nome": "CIUFFI CIOCCOLato",
+          "categoria": "Biscotti",
+          "prezzo": 10.0,
+          "peso_netto_g": 250,
+          "ingredienti": "sdgfsdgadsgadfg",
+          "quantita": 1,
+          "su_richiesta": false,
+          "senza_lattosio": false,
+          "senza_glutine": false
+        }
+      ],
+      "quantita_totale": 4,
+      "totale": 31.0,
+      "stato": "Da preparare"
+    },
     {
       "id": "ord_1798812225151",
       "data": "2027-01-01 14:03:45",
