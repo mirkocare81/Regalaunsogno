@@ -48,7 +48,7 @@
       "nome": "Marmellata di arance",
       "categoria": "Marmellate",
       "prezzo": 6.5,
-      "scorte": 16,
+      "scorte": 15,
       "attivo": true,
       "foto_path": "product_photos/p4.jpg",
       "su_richiesta": false,
@@ -87,6 +87,65 @@
     }
   ],
   "ordini": [
+    {
+      "id": "ord_1798824636182",
+      "data": "2027-01-01 17:30:36",
+      "cliente": "Ivan jean",
+      "telefono": "335343567",
+      "indirizzo": "Via inga 15 Roè",
+      "note": "",
+      "dati_anagrafici": {
+        "cliente": "Ivan jean",
+        "telefono": "335343567",
+        "indirizzo": "Via inga 15 Roè",
+        "note": ""
+      },
+      "categorie": [
+        "Biscotti",
+        "Marmellate"
+      ],
+      "articoli": [
+        {
+          "prodotto_id": "p1",
+          "nome": "Frollini al burro",
+          "categoria": "Biscotti",
+          "prezzo": 6.0,
+          "peso_netto_g": 250,
+          "ingredienti": "Farina 00 - Burro - Zucchero - Uova - Vaniglia - Sale",
+          "quantita": 6,
+          "su_richiesta": true,
+          "senza_lattosio": false,
+          "senza_glutine": false
+        },
+        {
+          "prodotto_id": "p4",
+          "nome": "Marmellata di arance",
+          "categoria": "Marmellate",
+          "prezzo": 6.5,
+          "peso_netto_g": 0,
+          "ingredienti": "",
+          "quantita": 1,
+          "su_richiesta": false,
+          "senza_lattosio": false,
+          "senza_glutine": false
+        },
+        {
+          "prodotto_id": "p2",
+          "nome": "Cantucci alle mandorle",
+          "categoria": "Biscotti",
+          "prezzo": 7.0,
+          "peso_netto_g": 0,
+          "ingredienti": "",
+          "quantita": 10,
+          "su_richiesta": true,
+          "senza_lattosio": false,
+          "senza_glutine": false
+        }
+      ],
+      "quantita_totale": 17,
+      "totale": 112.5,
+      "stato": "Da preparare"
+    },
     {
       "id": "ord_1798824231536",
       "data": "2027-01-01 17:23:51",
