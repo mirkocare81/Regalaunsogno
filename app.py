@@ -15,7 +15,7 @@ import streamlit as st
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import getSampleStyleSheet
-from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from reportlab.platypus import Image as RLImage, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 APP_TITLE = "Regaliamo un sogno!"
 DB_FILE = "database_ordini.json"
@@ -155,6 +155,8 @@ DEFAULT_BENEFICENZA = {
     "sottotitolo": "Piccole preparazioni di casa — biscotti, giardiniera e marmellate — trasformate in aiuto concreto.",
     "destinatario": "Associazione / Progetto solidale locale",
     "quota_devoluta_pct": 100,
+    "contatti_modifiche": "Da configurare in Admin (es. telefono/WhatsApp o referente del banco)",
+    "modalita_pagamento": "Da configurare in Admin (es. contanti alla consegna o bonifico indicato dal referente)",
     "descrizione_causa": (
         "Ogni vasetto e ogni scatola nascono dalla dispensa di famiglia con ingredienti semplici e tempo dedicato. "
         "Il ricavato sostiene direttamente le attività benefiche indicate qui sotto, con trasparenza e rendicontazione."
@@ -165,6 +167,7 @@ DEFAULT_BENEFICENZA = {
         {"etichetta": "Trasparenza", "valore": "PDF & JSON", "dettaglio": "Registro ordini tracciato e sincronizzato"},
     ],
 }
+
 
 @st.cache_resource(show_spinner=False)
 def risorse_condivise() -> Dict[str, Any]:
@@ -661,7 +664,6 @@ def carica_db_locale() -> Dict[str, Any]:
                 raise ValueError("il contenuto non è un oggetto JSON")
             return normalizza_db(raw)
         except Exception as e:
-            # Mai ripartire dai dati predefiniti: sovrascriverebbero quelli veri.
             raise DatabaseDanneggiato(f"Impossibile leggere {DB_FILE}: {e}") from e
 
 
@@ -682,8 +684,7 @@ def salva_db_locale(db: Dict[str, Any]) -> None:
 
 
 def modifica_db(modifica: Callable[[Dict[str, Any]], None]) -> None:
-    """Rilegge i dati aggiornati, applica la modifica e salva, una sessione alla volta.
-    Se la modifica solleva un'eccezione non viene salvato nulla."""
+    """Rilegge i dati aggiornati, applica la modifica e salva, una sessione alla volta."""
     with _DB_LOCK:
         db = carica_db_locale()
         modifica(db)
@@ -1078,10 +1079,235 @@ def genera_pdf_ordini(
     return buf.getvalue()
 
 
+def genera_pdf_conferma_ordine(db: Dict[str, Any], ordine: Dict[str, Any]) -> bytes:
+    """Genera il PDF di riepilogo/conferma d'ordine da conservare per il cliente."""
+    benef = db.get("beneficenza") or DEFAULT_BENEFICENZA
+    titolo = str(benef.get("titolo_landing") or APP_TITLE)
+    destinatario = str(benef.get("destinatario") or "Associazione / Progetto solidale locale")
+    quota_pct = leggi_quota_pct(benef)
+    contatti_mod = str(benef.get("contatti_modifiche") or DEFAULT_BENEFICENZA["contatti_modifiche"])
+    pagamento_txt = str(benef.get("modalita_pagamento") or DEFAULT_BENEFICENZA["modalita_pagamento"])
+    campi_cfg = normalizza_campi_intestazione(db.get("campi_intestazione"))
+
+    prodotti_by_id = {str(p.get("id", "")): p for p in (db.get("prodotti") or [])}
+    prodotti_by_name = {
+        str(p.get("nome", "")).strip().lower(): p
+        for p in (db.get("prodotti") or [])
+        if str(p.get("nome", "")).strip()
+    }
+
+    buf = io.BytesIO()
+    doc = SimpleDocTemplate(buf, pagesize=A4, rightMargin=28, leftMargin=28, topMargin=28, bottomMargin=28)
+    styles = getSampleStyleSheet()
+
+    cell = styles["BodyText"].clone("ConfCell")
+    cell.fontName = "Helvetica"
+    cell.fontSize = 8.5
+    cell.leading = 11
+
+    small = styles["BodyText"].clone("ConfSmall")
+    small.fontName = "Helvetica"
+    small.fontSize = 7.8
+    small.leading = 10
+
+    header = cell.clone("ConfHeader")
+    header.fontName = "Helvetica-Bold"
+    header.textColor = colors.white
+
+    logo_path = risolvi_logo_path()
+    logo_rl: Any = ""
+    if logo_path:
+        try:
+            logo_rl = RLImage(logo_path, width=54, height=54)
+        except Exception:
+            logo_rl = ""
+
+    testata_dx = Paragraph(
+        f"<font size='15' color='#6F5E53'><b>{html.escape(titolo)}</b></font><br/>"
+        f"<font size='9.5' color='#9C5A3C'>Conferma e riepilogo d'ordine da conservare</font><br/>"
+        f"<font size='8' color='#5A4B42'>Ordine n. <b>{html.escape(str(ordine.get('id', '')))}</b> · "
+        f"Data: <b>{html.escape(str(ordine.get('data', '')))}</b></font>",
+        styles["Normal"],
+    )
+    if logo_rl:
+        top_tab = Table([[logo_rl, testata_dx]], colWidths=[68, 470])
+        top_tab.setStyle(TableStyle([
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ("LEFTPADDING", (0, 0), (-1, -1), 0),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+        ]))
+        story: List[Any] = [top_tab]
+    else:
+        story = [testata_dx]
+
+    story.append(Spacer(1, 10))
+
+    # Avviso non fiscale / non attestazione donazione
+    avviso = Table(
+        [[Paragraph(
+            "<b>Nota importante:</b> Questo documento è un <b>riepilogo/conferma d'ordine</b> a scopo informativo "
+            "e non costituisce ricevuta fiscale, scontrino né attestazione di donazione deducibile/detraibile.",
+            small,
+        )]],
+        colWidths=[538],
+    )
+    avviso.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#FAF6F0")),
+        ("BOX", (0, 0), (-1, -1), 0.7, colors.HexColor("#9C5A3C")),
+        ("LEFTPADDING", (0, 0), (-1, -1), 9),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 9),
+        ("TOPPADDING", (0, 0), (-1, -1), 6),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+    ]))
+    story.append(avviso)
+    story.append(Spacer(1, 12))
+
+    # Dati cliente e consegna
+    dati_ana = ordine.get("dati_anagrafici") if isinstance(ordine.get("dati_anagrafici"), dict) else {}
+    righe_ana: List[List[Any]] = []
+    etichette_cfg = {c["id"]: c["etichetta"] for c in campi_cfg}
+    chiavi_viste: set[str] = set()
+
+    for campo in campi_cfg:
+        if not campo.get("attivo", True):
+            continue
+        cid = campo["id"]
+        val = str(dati_ana.get(cid) if cid in dati_ana else ordine.get(cid, "") or "").strip()
+        if val:
+            righe_ana.append([Paragraph(f"<b>{html.escape(campo['etichetta'])}</b>", cell), Paragraph(html.escape(val), cell)])
+            chiavi_viste.add(cid)
+
+    for k, v in dati_ana.items():
+        if k in chiavi_viste:
+            continue
+        val = str(v or "").strip()
+        if val:
+            righe_ana.append([Paragraph(f"<b>{html.escape(etichette_cfg.get(k, k))}</b>", cell), Paragraph(html.escape(val), cell)])
+
+    if not righe_ana:
+        righe_ana.append([Paragraph("<b>Cliente</b>", cell), Paragraph(html.escape(str(ordine.get("cliente", ""))), cell)])
+        if ordine.get("indirizzo"):
+            righe_ana.append([Paragraph("<b>Indirizzo</b>", cell), Paragraph(html.escape(str(ordine.get("indirizzo", ""))), cell)])
+
+    story.append(Paragraph("<b>Dati del cliente e consegna</b>", styles["Heading4"]))
+    ana_tab = Table(righe_ana, colWidths=[150, 388])
+    ana_tab.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (0, -1), colors.HexColor("#EFE6DA")),
+        ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#D4C3AE")),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("TOPPADDING", (0, 0), (-1, -1), 5),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+    ]))
+    story.append(ana_tab)
+    story.append(Spacer(1, 12))
+
+    # Articoli, opzioni, prezzi e totale
+    story.append(Paragraph("<b>Articoli ordinati</b>", styles["Heading4"]))
+    rows_art: List[List[Any]] = [[
+        Paragraph("Articolo", header),
+        Paragraph("Opzioni scelte", header),
+        Paragraph("Qtà", header),
+        Paragraph("Prezzo", header),
+        Paragraph("Subtotale", header),
+    ]]
+
+    articoli = ordine.get("articoli") or []
+    ingredienti_raccolti: List[Tuple[str, str]] = []
+    visti_ing: set[str] = set()
+
+    for a in articoli:
+        pid = str(a.get("prodotto_id", "") or "")
+        nome = str(a.get("nome", "") or "Articolo")
+        qta = int(a.get("quantita", 0) or 0)
+        prezzo = float(a.get("prezzo", 0.0) or 0.0)
+        sub = prezzo * qta
+        peso_g = int(a.get("peso_netto_g", 0) or 0)
+        peso_txt = f" ({peso_g} g)" if peso_g > 0 else ""
+
+        opzioni: List[str] = []
+        if a.get("su_richiesta"):
+            opzioni.append("su richiesta")
+        if a.get("senza_lattosio"):
+            opzioni.append("senza lattosio")
+        if a.get("senza_glutine"):
+            opzioni.append("senza glutine")
+        opz_txt = ", ".join(opzioni) if opzioni else "standard"
+
+        rows_art.append([
+            Paragraph(html.escape(nome + peso_txt), cell),
+            Paragraph(html.escape(opz_txt), small),
+            Paragraph(str(qta), cell),
+            Paragraph(f"€ {prezzo:.2f}", cell),
+            Paragraph(f"€ {sub:.2f}", cell),
+        ])
+
+        prod_ref = prodotti_by_id.get(pid) or prodotti_by_name.get(nome.strip().lower())
+        ing_txt = str((prod_ref or {}).get("ingredienti") or a.get("ingredienti") or "").strip()
+        chiave_ing = nome.strip().lower()
+        if ing_txt and chiave_ing not in visti_ing:
+            visti_ing.add(chiave_ing)
+            ingredienti_raccolti.append((nome, ing_txt))
+
+    totale = float(ordine.get("totale", 0.0) or 0.0)
+    pezzi = int(ordine.get("quantita_totale", ordine.get("quantita", 0)) or 0)
+    rows_art.append([
+        Paragraph("<b>TOTALE ORDINE</b>", cell),
+        Paragraph("", cell),
+        Paragraph(f"<b>{pezzi}</b>", cell),
+        Paragraph("", cell),
+        Paragraph(f"<b>€ {totale:.2f}</b>", cell),
+    ])
+
+    art_tab = Table(rows_art, repeatRows=1, colWidths=[198, 125, 48, 77, 90])
+    art_tab.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#6F5E53")),
+        ("BACKGROUND", (0, -1), (-1, -1), colors.HexColor("#EFE6DA")),
+        ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#C7B5A1")),
+        ("ALIGN", (2, 1), (-1, -1), "RIGHT"),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("TOPPADDING", (0, 0), (-1, -1), 5),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+    ]))
+    story.append(art_tab)
+    story.append(Spacer(1, 12))
+
+    # Ingredienti e allergeni
+    if ingredienti_raccolti:
+        story.append(Paragraph("<b>Ingredienti e allergeni</b>", styles["Heading4"]))
+        for nome_p, ing_p in ingredienti_raccolti:
+            story.append(Paragraph(f"• <b>{html.escape(nome_p)}:</b> {html.escape(ing_p)}", small))
+        story.append(Spacer(1, 10))
+
+    # Beneficenza, contatti e pagamento
+    stimato_dev = totale * (quota_pct / 100.0)
+    info_box = Table(
+        [
+            [Paragraph("<b>Destinatario beneficenza</b>", cell), Paragraph(html.escape(destinatario), cell)],
+            [Paragraph("<b>Quota devoluta stimata</b>", cell), Paragraph(f"{quota_pct:.0f}% (€ {stimato_dev:.2f})", cell)],
+            [Paragraph("<b>Contatti per modifiche</b>", cell), Paragraph(html.escape(contatti_mod), cell)],
+            [Paragraph("<b>Modalità di pagamento</b>", cell), Paragraph(html.escape(pagamento_txt), cell)],
+        ],
+        colWidths=[165, 373],
+    )
+    info_box.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (0, -1), colors.HexColor("#FAF6F0")),
+        ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#D4C3AE")),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("TOPPADDING", (0, 0), (-1, -1), 5),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+    ]))
+    story.append(info_box)
+
+    doc.build(story)
+    return buf.getvalue()
+
+
 @st.dialog("✅ Ordine confermato!")
-def popup_ordine_confermato(info: Dict[str, Any]) -> None:
+def popup_ordine_confermato(info: Dict[str, Any], db: Dict[str, Any]) -> None:
+    ordine_id = str(info.get("ordine_id") or "ordine")
     st.markdown(
-        f"Grazie **{html.escape(str(info.get('cliente', '')))}**, il tuo ordine è stato registrato con successo."
+        f"Grazie **{html.escape(str(info.get('cliente', '')))}**, il tuo ordine "
+        f"**{html.escape(ordine_id)}** è stato registrato."
     )
     voci = info.get("voci") or []
     if voci:
@@ -1090,8 +1316,23 @@ def popup_ordine_confermato(info: Dict[str, Any]) -> None:
     st.markdown(
         f"**Totale:** € {float(info.get('totale', 0.0)):.2f} · **Articoli:** {int(info.get('pezzi', 0))}"
     )
-    if st.button("Chiudi", type="primary", use_container_width=True):
-        st.session_state["popup_ordine"] = None
+    st.caption(
+        "Riepilogo d'ordine da conservare: non è una ricevuta fiscale né un'attestazione di donazione."
+    )
+    pdf_bytes = info.get("pdf_bytes")
+    if not pdf_bytes and isinstance(info.get("ordine"), dict):
+        pdf_bytes = genera_pdf_conferma_ordine(db, info["ordine"])
+    if pdf_bytes:
+        st.download_button(
+            "📄 Scarica conferma d'ordine (PDF)",
+            data=pdf_bytes,
+            file_name=f"conferma_{ordine_id}.pdf",
+            mime="application/pdf",
+            type="primary",
+            use_container_width=True,
+            key=f"dl_popup_conf_{ordine_id}",
+        )
+    if st.button("Chiudi", use_container_width=True):
         st.rerun()
 
 
@@ -1124,6 +1365,8 @@ def main() -> None:
         st.session_state["ordine_reset_seq"] = 0
     if "popup_ordine" not in st.session_state:
         st.session_state["popup_ordine"] = None
+    if "ultima_conferma_ordine" not in st.session_state:
+        st.session_state["ultima_conferma_ordine"] = None
     if "pagina_nav" not in st.session_state:
         st.session_state["pagina_nav"] = "🏡 Home"
     if "github_token_runtime" not in st.session_state:
@@ -1139,11 +1382,11 @@ def main() -> None:
         key="pagina_nav",
     )
 
+    db: Dict[str, Any] = st.session_state["db"]
+
     info_popup = st.session_state.pop("popup_ordine", None)
     if info_popup:
-        popup_ordine_confermato(info_popup)
-
-    db: Dict[str, Any] = st.session_state["db"]
+        popup_ordine_confermato(info_popup, db)
     campi_intestazione: List[Dict[str, Any]] = normalizza_campi_intestazione(db.get("campi_intestazione"))
     ordini_all = db.get("ordini", [])
     totale_raccolto = sum(float(o.get("totale", 0.0)) for o in ordini_all)
@@ -1225,6 +1468,28 @@ def main() -> None:
     elif pagina == "🧺 Ordina":
         st.title(f"🧺 {benef.get('titolo_landing', APP_TITLE)} — Ordini")
         st.caption("Biscotti, giardiniera e marmellate come nella dispensa di una volta")
+
+        ultima_conf = st.session_state.get("ultima_conferma_ordine")
+        if isinstance(ultima_conf, dict) and isinstance(ultima_conf.get("ordine"), dict):
+            ord_conf = ultima_conf["ordine"]
+            pdf_conf = ultima_conf.get("pdf_bytes") or genera_pdf_conferma_ordine(db, ord_conf)
+            with st.container(border=True):
+                c_txt, c_dl = st.columns([3, 1.4])
+                c_txt.markdown(
+                    f"**📄 Conferma d'ordine disponibile per questa sessione** — "
+                    f"n. `{html.escape(str(ord_conf.get('id', '')))}` · "
+                    f"{html.escape(str(ord_conf.get('cliente', '')))} · "
+                    f"**€ {float(ord_conf.get('totale', 0.0)):.2f}**\n\n"
+                    "*Riepilogo d'ordine: non è una ricevuta fiscale né un'attestazione di donazione.*"
+                )
+                c_dl.download_button(
+                    "📥 Scarica PDF conferma",
+                    data=pdf_conf,
+                    file_name=f"conferma_{ord_conf.get('id', 'ordine')}.pdf",
+                    mime="application/pdf",
+                    use_container_width=True,
+                    key=f"dl_session_conf_{ord_conf.get('id', 'ordine')}",
+                )
 
         ordini_bloccati, msg_blocco = verifica_blocco_ordini(db)
         if ordini_bloccati:
@@ -1387,6 +1652,7 @@ def main() -> None:
                     "categoria": prod["categoria"],
                     "prezzo": float(prod["prezzo"]),
                     "peso_netto_g": int(prod.get("peso_netto_g", 0) or 0),
+                    "ingredienti": str(prod.get("ingredienti", "") or ""),
                     "quantita": int(qty),
                     "su_richiesta": bool(prod.get("su_richiesta", False)),
                     "senza_lattosio": sl_p,
@@ -1431,6 +1697,7 @@ def main() -> None:
                             "categoria": r["categoria"],
                             "prezzo": r["prezzo"],
                             "peso_netto_g": r["peso_netto_g"],
+                            "ingredienti": r["ingredienti"],
                             "quantita": r["quantita"],
                             "su_richiesta": r["su_richiesta"],
                             "senza_lattosio": r["senza_lattosio"],
@@ -1439,8 +1706,9 @@ def main() -> None:
                         for r in righe_carrello
                     ]
                     cliente_val = dati_puliti.get("cliente", "")
+                    ordine_id = f"ord_{int(time.time() * 1000)}"
                     nuovo_ordine = {
-                        "id": f"ord_{int(time.time() * 1000)}",
+                        "id": ordine_id,
                         "data": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
                         "cliente": cliente_val,
                         "telefono": dati_puliti.get("telefono", ""),
@@ -1484,12 +1752,18 @@ def main() -> None:
                             )
                             for a in articoli_salvati
                         ]
-                        st.session_state["popup_ordine"] = {
+                        pdf_conferma = genera_pdf_conferma_ordine(st.session_state["db"], nuovo_ordine)
+                        payload_conf = {
+                            "ordine_id": ordine_id,
                             "cliente": cliente_val,
                             "voci": voci_popup,
                             "totale": totale_carrello,
                             "pezzi": pezzi_carrello,
+                            "ordine": nuovo_ordine,
+                            "pdf_bytes": pdf_conferma,
                         }
+                        st.session_state["ultima_conferma_ordine"] = payload_conf
+                        st.session_state["popup_ordine"] = payload_conf
                         reset_carrello_e_spunte(reset_seq)
                         st.rerun()
 
@@ -1814,7 +2088,6 @@ def main() -> None:
 
             st.divider()
             for campo in list(campi_intestazione):
-                # La chiave cambia se cambia il campo salvato: niente valori vecchi nei widget.
                 firma = f"{campo['id']}_{hash(json.dumps(campo, sort_keys=True))}"
                 with st.container(border=True):
                     c_et, c_tp, c_att, c_req, c_del = st.columns([2.5, 1.2, 1.0, 1.1, 0.8])
@@ -1897,6 +2170,15 @@ def main() -> None:
                 max_value=100,
                 value=int(b_cfg.get("quota_devoluta_pct", 100)),
             )
+            contatti_l = st.text_input(
+                "Contatti per modifiche ordine (PDF conferma)",
+                value=str(b_cfg.get("contatti_modifiche", DEFAULT_BENEFICENZA["contatti_modifiche"])),
+            )
+            pagamento_l = st.text_area(
+                "Modalità di pagamento (PDF conferma)",
+                value=str(b_cfg.get("modalita_pagamento", DEFAULT_BENEFICENZA["modalita_pagamento"])),
+                height=72,
+            )
             causa_l = st.text_area("Descrizione della causa", value=str(b_cfg.get("descrizione_causa", "")), height=95)
 
             impatto_curr = list(b_cfg.get("dati_impatto") or DEFAULT_BENEFICENZA["dati_impatto"])
@@ -1919,6 +2201,8 @@ def main() -> None:
                     "sottotitolo": sottotitolo_l.strip(),
                     "destinatario": destinatario_l.strip(),
                     "quota_devoluta_pct": int(quota_l),
+                    "contatti_modifiche": contatti_l.strip(),
+                    "modalita_pagamento": pagamento_l.strip(),
                     "descrizione_causa": causa_l.strip(),
                     "dati_impatto": nuovi_imp,
                 }
