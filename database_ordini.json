@@ -48,7 +48,7 @@
       "nome": "Marmellata di arance",
       "categoria": "Marmellate",
       "prezzo": 6.5,
-      "scorte": 21,
+      "scorte": 19,
       "attivo": true,
       "foto_path": "product_photos/p4.jpg",
       "su_richiesta": false,
@@ -62,7 +62,7 @@
       "nome": "Confettura di fragole",
       "categoria": "Marmellate",
       "prezzo": 6.5,
-      "scorte": 12,
+      "scorte": 11,
       "attivo": true,
       "foto_path": "product_photos/p5.png",
       "su_richiesta": false,
@@ -73,6 +73,44 @@
     }
   ],
   "ordini": [
+    {
+      "id": "ord_1798811280415",
+      "data": "2027-01-01 13:48:00",
+      "cliente": "SOFIA",
+      "telefono": "1111111",
+      "indirizzo": "Via Inga Giovan Battista, 15",
+      "note": "",
+      "categorie": [
+        "Marmellate"
+      ],
+      "articoli": [
+        {
+          "prodotto_id": "p4",
+          "nome": "Marmellata di arance",
+          "categoria": "Marmellate",
+          "prezzo": 6.5,
+          "peso_netto_g": 0,
+          "quantita": 2,
+          "su_richiesta": false,
+          "senza_lattosio": false,
+          "senza_glutine": false
+        },
+        {
+          "prodotto_id": "p5",
+          "nome": "Confettura di fragole",
+          "categoria": "Marmellate",
+          "prezzo": 6.5,
+          "peso_netto_g": 0,
+          "quantita": 1,
+          "su_richiesta": false,
+          "senza_lattosio": false,
+          "senza_glutine": false
+        }
+      ],
+      "quantita_totale": 3,
+      "totale": 19.5,
+      "stato": "Da preparare"
+    },
     {
       "id": "ord_1798811023040",
       "data": "2027-01-01 13:43:43",
