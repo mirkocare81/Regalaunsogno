@@ -4,10 +4,11 @@ import io
 import json
 import os
 import re
+import tempfile
 import threading
 import time
 from datetime import datetime, time as dt_time
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import requests
 import streamlit as st
@@ -165,12 +166,24 @@ DEFAULT_BENEFICENZA = {
     ],
 }
 
-_SYNC_LOCK = threading.Lock()
-_SYNC_STATE: Dict[str, Any] = {
-    "last_sync": None,
-    "last_status": None,
-    "last_push_ts": 0.0,
-}
+@st.cache_resource(show_spinner=False)
+def risorse_condivise() -> Dict[str, Any]:
+    """Oggetti unici per tutto il server: sopravvivono ai rerun di Streamlit."""
+    return {
+        "db_lock": threading.RLock(),
+        "sync_lock": threading.Lock(),
+        "sync_state": {"last_sync": None, "last_status": None, "last_push_ts": 0.0},
+    }
+
+
+_RISORSE = risorse_condivise()
+_DB_LOCK = _RISORSE["db_lock"]
+_SYNC_LOCK = _RISORSE["sync_lock"]
+_SYNC_STATE: Dict[str, Any] = _RISORSE["sync_state"]
+
+
+class DatabaseDanneggiato(Exception):
+    pass
 
 
 def risolvi_logo_path() -> Optional[str]:
@@ -488,6 +501,11 @@ def normalizza_campi_intestazione(raw_campi: Any) -> List[Dict[str, Any]]:
     return puliti
 
 
+def leggi_quota_pct(benef: Dict[str, Any]) -> float:
+    valore = benef.get("quota_devoluta_pct")
+    return 100.0 if valore is None or valore == "" else float(valore)
+
+
 def normalizza_stato_ordine(stato: Any) -> str:
     s = str(stato or "").strip()
     return s if s in STATI_ORDINE else "Da preparare"
@@ -562,14 +580,18 @@ def verifica_blocco_ordini(db: Dict[str, Any], ora: Optional[datetime] = None) -
     dt_fine = parse_dt_safe(str(cfg.get("fine", "")))
     msg = str(cfg.get("messaggio") or "Gli ordini sono temporaneamente sospesi.").strip()
 
-    if dt_inizio and dt_fine:
-        if dt_inizio <= now <= dt_fine:
-            return True, f"{msg} (dal {dt_inizio.strftime('%d/%m/%Y %H:%M')} al {dt_fine.strftime('%d/%m/%Y %H:%M')})"
+    if dt_inizio and now < dt_inizio:
         return False, ""
-    if dt_inizio and now >= dt_inizio:
-        return True, f"{msg} (attivo dal {dt_inizio.strftime('%d/%m/%Y %H:%M')})"
-    if dt_fine and now <= dt_fine:
-        return True, f"{msg} (attivo fino al {dt_fine.strftime('%d/%m/%Y %H:%M')})"
+    if dt_fine and now > dt_fine:
+        return False, ""
+
+    fmt = "%d/%m/%Y %H:%M"
+    if dt_inizio and dt_fine:
+        return True, f"{msg} (dal {dt_inizio.strftime(fmt)} al {dt_fine.strftime(fmt)})"
+    if dt_inizio:
+        return True, f"{msg} (attivo dal {dt_inizio.strftime(fmt)})"
+    if dt_fine:
+        return True, f"{msg} (attivo fino al {dt_fine.strftime(fmt)})"
     return True, msg
 
 
@@ -629,18 +651,44 @@ def normalizza_db(raw: Any) -> Dict[str, Any]:
 
 
 def carica_db_locale() -> Dict[str, Any]:
-    if os.path.exists(DB_FILE):
+    with _DB_LOCK:
+        if not os.path.exists(DB_FILE):
+            return stato_iniziale()
         try:
             with open(DB_FILE, "r", encoding="utf-8") as f:
-                return normalizza_db(json.load(f))
-        except Exception:
-            pass
-    return stato_iniziale()
+                raw = json.load(f)
+            if not isinstance(raw, dict):
+                raise ValueError("il contenuto non è un oggetto JSON")
+            return normalizza_db(raw)
+        except Exception as e:
+            # Mai ripartire dai dati predefiniti: sovrascriverebbero quelli veri.
+            raise DatabaseDanneggiato(f"Impossibile leggere {DB_FILE}: {e}") from e
 
 
 def salva_db_locale(db: Dict[str, Any]) -> None:
-    with open(DB_FILE, "w", encoding="utf-8") as f:
-        json.dump(normalizza_db(db), f, ensure_ascii=False, indent=2)
+    """Scrittura atomica: file temporaneo e poi sostituzione."""
+    with _DB_LOCK:
+        cartella = os.path.dirname(os.path.abspath(DB_FILE))
+        fd, tmp = tempfile.mkstemp(dir=cartella, suffix=".tmp")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(normalizza_db(db), f, ensure_ascii=False, indent=2)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp, DB_FILE)
+        finally:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+
+
+def modifica_db(modifica: Callable[[Dict[str, Any]], None]) -> None:
+    """Rilegge i dati aggiornati, applica la modifica e salva, una sessione alla volta.
+    Se la modifica solleva un'eccezione non viene salvato nulla."""
+    with _DB_LOCK:
+        db = carica_db_locale()
+        modifica(db)
+        salva_db_locale(db)
+        st.session_state["db"] = db
 
 
 def salva_foto_prodotto(prod_id: str, uploaded_file: Any) -> Optional[str]:
@@ -695,7 +743,6 @@ def get_github_cfg(db: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def push_json_github(db: Dict[str, Any], modalita: str = "manuale") -> Tuple[bool, str]:
-    salva_db_locale(db)
     cfg = get_github_cfg(db)
     if not cfg["configured"]:
         msg = "Configura Token, Owner e Repo GitHub (oppure st.secrets['github_sync'])."
@@ -772,7 +819,7 @@ def calcola_rendicontazione_prodotti(db: Dict[str, Any]) -> List[Dict[str, Any]]
     prodotti = db.get("prodotti") or []
     ordini = db.get("ordini") or []
     benef = db.get("beneficenza") or DEFAULT_BENEFICENZA
-    quota_pct = float(benef.get("quota_devoluta_pct", 100) or 100)
+    quota_pct = leggi_quota_pct(benef)
 
     by_id: Dict[str, Dict[str, Any]] = {}
     by_name: Dict[str, str] = {}
@@ -844,7 +891,7 @@ def genera_pdf_rendicontazione(db: Dict[str, Any], righe: List[Dict[str, Any]]) 
     benef = db.get("beneficenza") or DEFAULT_BENEFICENZA
     titolo = str(benef.get("titolo_landing") or APP_TITLE)
     destinatario = str(benef.get("destinatario") or "Associazione / Progetto solidale")
-    quota_pct = float(benef.get("quota_devoluta_pct", 100) or 100)
+    quota_pct = leggi_quota_pct(benef)
     descrizione = str(benef.get("descrizione_causa") or "")
 
     tot_pezzi = sum(int(r["pezzi_venduti"]) for r in righe)
@@ -1060,8 +1107,11 @@ def main() -> None:
     applica_stile_cucina_antica()
     avvia_worker_sync_automatico()
 
-    if "db" not in st.session_state:
+    try:
         st.session_state["db"] = carica_db_locale()
+    except DatabaseDanneggiato as e:
+        st.error(f"{e}. Nessun dato è stato sovrascritto: ripristina il file da un backup.")
+        st.stop()
     if "admin_auth" not in st.session_state:
         st.session_state["admin_auth"] = False
     if "carrello" not in st.session_state:
@@ -1089,8 +1139,9 @@ def main() -> None:
         key="pagina_nav",
     )
 
-    if st.session_state.get("popup_ordine"):
-        popup_ordine_confermato(st.session_state["popup_ordine"])
+    info_popup = st.session_state.pop("popup_ordine", None)
+    if info_popup:
+        popup_ordine_confermato(info_popup)
 
     db: Dict[str, Any] = st.session_state["db"]
     campi_intestazione: List[Dict[str, Any]] = normalizza_campi_intestazione(db.get("campi_intestazione"))
@@ -1098,7 +1149,7 @@ def main() -> None:
     totale_raccolto = sum(float(o.get("totale", 0.0)) for o in ordini_all)
     pezzi_totali = sum(int(o.get("quantita_totale", o.get("quantita", 0))) for o in ordini_all)
     benef = db.get("beneficenza") or DEFAULT_BENEFICENZA
-    quota_pct = float(benef.get("quota_devoluta_pct", 100) or 100)
+    quota_pct = leggi_quota_pct(benef)
     stimato_beneficenza = totale_raccolto * (quota_pct / 100.0)
 
     c1, c2, c3 = st.columns(3)
@@ -1258,10 +1309,13 @@ def main() -> None:
                         max_q = 999 if su_richiesta else int(prod.get("scorte", 0))
                         if not su_richiesta and max_q <= 0:
                             st.warning("Esaurito")
+                            st.session_state["carrello"].pop(prod["id"], None)
                             continue
 
                         qty_attuale = int(st.session_state["carrello"].get(prod["id"], 0))
                         qty_attuale = min(qty_attuale, max_q)
+                        if int(st.session_state["carrello"].get(prod["id"], 0)) > max_q:
+                            st.warning(f"La disponibilità è scesa a {max_q}: aggiorna la quantità.")
                         nuova_qty = st.number_input(
                             "Quantità nell'ordine",
                             min_value=0,
@@ -1369,51 +1423,57 @@ def main() -> None:
                 elif not righe_carrello:
                     st.error("Aggiungi almeno un articolo all'ordine.")
                 else:
-                    scorte_ok = True
-                    for r in righe_carrello:
-                        prod = prodotti_by_id[r["id"]]
-                        if not bool(prod.get("su_richiesta", False)) and r["quantita"] > int(prod.get("scorte", 0)):
-                            st.error(f"Scorte insufficienti per {prod['nome']}.")
-                            scorte_ok = False
-                    if scorte_ok:
-                        for r in righe_carrello:
-                            prod = prodotti_by_id[r["id"]]
-                            if not bool(prod.get("su_richiesta", False)):
-                                prod["scorte"] = max(0, int(prod["scorte"]) - r["quantita"])
-
-                        dati_puliti = {k: str(v or "").strip() for k, v in valori_anagrafica.items()}
-                        articoli_salvati = [
-                            {
-                                "prodotto_id": r["id"],
-                                "nome": r["nome"],
-                                "categoria": r["categoria"],
-                                "prezzo": r["prezzo"],
-                                "peso_netto_g": r["peso_netto_g"],
-                                "quantita": r["quantita"],
-                                "su_richiesta": r["su_richiesta"],
-                                "senza_lattosio": r["senza_lattosio"],
-                                "senza_glutine": r["senza_glutine"],
-                            }
-                            for r in righe_carrello
-                        ]
-                        cliente_val = dati_puliti.get("cliente", "")
-                        nuovo_ordine = {
-                            "id": f"ord_{int(time.time() * 1000)}",
-                            "data": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-                            "cliente": cliente_val,
-                            "telefono": dati_puliti.get("telefono", ""),
-                            "indirizzo": dati_puliti.get("indirizzo", ""),
-                            "note": dati_puliti.get("note", ""),
-                            "dati_anagrafici": dati_puliti,
-                            "categorie": sorted({r["categoria"] for r in righe_carrello}),
-                            "articoli": articoli_salvati,
-                            "quantita_totale": pezzi_carrello,
-                            "totale": totale_carrello,
-                            "stato": "Da preparare",
+                    dati_puliti = {k: str(v or "").strip() for k, v in valori_anagrafica.items()}
+                    articoli_salvati = [
+                        {
+                            "prodotto_id": r["id"],
+                            "nome": r["nome"],
+                            "categoria": r["categoria"],
+                            "prezzo": r["prezzo"],
+                            "peso_netto_g": r["peso_netto_g"],
+                            "quantita": r["quantita"],
+                            "su_richiesta": r["su_richiesta"],
+                            "senza_lattosio": r["senza_lattosio"],
+                            "senza_glutine": r["senza_glutine"],
                         }
-                        db["ordini"].insert(0, nuovo_ordine)
-                        salva_db_locale(db)
+                        for r in righe_carrello
+                    ]
+                    cliente_val = dati_puliti.get("cliente", "")
+                    nuovo_ordine = {
+                        "id": f"ord_{int(time.time() * 1000)}",
+                        "data": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                        "cliente": cliente_val,
+                        "telefono": dati_puliti.get("telefono", ""),
+                        "indirizzo": dati_puliti.get("indirizzo", ""),
+                        "note": dati_puliti.get("note", ""),
+                        "dati_anagrafici": dati_puliti,
+                        "categorie": sorted({r["categoria"] for r in righe_carrello}),
+                        "articoli": articoli_salvati,
+                        "quantita_totale": pezzi_carrello,
+                        "totale": totale_carrello,
+                        "stato": "Da preparare",
+                    }
 
+                    def registra(dati: Dict[str, Any]) -> None:
+                        bloccati, msg = verifica_blocco_ordini(dati)
+                        if bloccati:
+                            raise ValueError(msg)
+                        per_id = {p["id"]: p for p in dati["prodotti"]}
+                        for r in righe_carrello:
+                            p = per_id.get(r["id"])
+                            if not p or not p.get("attivo", True):
+                                raise ValueError(f"{r['nome']} non è più disponibile.")
+                            if not p.get("su_richiesta", False):
+                                if r["quantita"] > int(p.get("scorte", 0)):
+                                    raise ValueError(f"Scorte insufficienti per {p['nome']}.")
+                                p["scorte"] = int(p["scorte"]) - r["quantita"]
+                        dati["ordini"].insert(0, nuovo_ordine)
+
+                    try:
+                        modifica_db(registra)
+                    except ValueError as e:
+                        st.error(str(e))
+                    else:
                         voci_popup = [
                             f"{a['quantita']}× {a['nome']}"
                             + (f" · {int(a['peso_netto_g'])}g" if int(a.get("peso_netto_g", 0) or 0) > 0 else "")
@@ -1489,7 +1549,7 @@ def main() -> None:
                     if nome.strip():
                         pid = f"p_{int(time.time() * 1000)}"
                         foto_path = salva_foto_prodotto(pid, foto_up) or ""
-                        db["prodotti"].append({
+                        nuovo_prod = {
                             "id": pid,
                             "nome": nome.strip(),
                             "categoria": categoria,
@@ -1502,8 +1562,8 @@ def main() -> None:
                             "senza_lattosio": bool(senza_lattosio_new),
                             "senza_glutine": bool(senza_glutine_new),
                             "foto_path": foto_path,
-                        })
-                        salva_db_locale(db)
+                        }
+                        modifica_db(lambda d: d["prodotti"].append(nuovo_prod))
                         st.success("Articolo aggiunto.")
                         st.rerun()
                     else:
@@ -1554,27 +1614,36 @@ def main() -> None:
                                 if not e_nome.strip():
                                     st.error("Il nome dell'articolo non può essere vuoto.")
                                 else:
-                                    prod["nome"] = e_nome.strip()
-                                    prod["categoria"] = e_cat
-                                    prod["prezzo"] = float(e_prezzo)
-                                    prod["peso_netto_g"] = int(e_peso)
-                                    prod["ingredienti"] = e_ing.strip()
-                                    prod["scorte"] = int(e_scorte)
-                                    prod["attivo"] = bool(e_attivo)
-                                    prod["su_richiesta"] = bool(e_sr)
-                                    prod["senza_lattosio"] = bool(e_sl)
-                                    prod["senza_glutine"] = bool(e_sg)
+                                    modifiche = {
+                                        "nome": e_nome.strip(),
+                                        "categoria": e_cat,
+                                        "prezzo": float(e_prezzo),
+                                        "peso_netto_g": int(e_peso),
+                                        "ingredienti": e_ing.strip(),
+                                        "scorte": int(e_scorte),
+                                        "attivo": bool(e_attivo),
+                                        "su_richiesta": bool(e_sr),
+                                        "senza_lattosio": bool(e_sl),
+                                        "senza_glutine": bool(e_sg),
+                                    }
                                     if e_foto is not None:
                                         salvato = salva_foto_prodotto(prod["id"], e_foto)
                                         if salvato:
-                                            prod["foto_path"] = salvato
-                                    salva_db_locale(db)
+                                            modifiche["foto_path"] = salvato
+
+                                    def aggiorna(d: Dict[str, Any]) -> None:
+                                        for p in d["prodotti"]:
+                                            if p["id"] == prod["id"]:
+                                                p.update(modifiche)
+
+                                    modifica_db(aggiorna)
                                     st.success("Articolo aggiornato.")
                                     st.rerun()
 
                         if st.button("🗑️ Elimina articolo", key=f"adm_del_{prod['id']}", use_container_width=True):
-                            db["prodotti"] = [p for p in db["prodotti"] if p["id"] != prod["id"]]
-                            salva_db_locale(db)
+                            modifica_db(lambda d: d.update(
+                                prodotti=[p for p in d["prodotti"] if p["id"] != prod["id"]]
+                            ))
                             st.rerun()
 
         with tab_ord:
@@ -1656,15 +1725,21 @@ def main() -> None:
                             "Stato",
                             STATI_ORDINE,
                             index=STATI_ORDINE.index(stato_corrente),
-                            key=f"st_{ord_item['id']}",
+                            key=f"st_{ord_item['id']}_{stato_corrente}",
                             label_visibility="collapsed",
                         )
-                        if nuovo_stato != ord_item.get("stato"):
-                            ord_item["stato"] = nuovo_stato
-                            salva_db_locale(db)
+                        if nuovo_stato != stato_corrente:
+                            def cambia_stato(d: Dict[str, Any]) -> None:
+                                for o in d["ordini"]:
+                                    if o.get("id") == ord_item["id"]:
+                                        o["stato"] = nuovo_stato
+
+                            modifica_db(cambia_stato)
+                            st.rerun()
                         if c3.button("🗑️", key=f"del_ord_{ord_item['id']}"):
-                            db["ordini"] = [o for o in db["ordini"] if o["id"] != ord_item["id"]]
-                            salva_db_locale(db)
+                            modifica_db(lambda d: d.update(
+                                ordini=[o for o in d["ordini"] if o.get("id") != ord_item["id"]]
+                            ))
                             st.rerun()
 
         with tab_rend:
@@ -1721,60 +1796,62 @@ def main() -> None:
                     if not nuova_et.strip():
                         st.error("Inserisci l'etichetta del campo.")
                     else:
-                        ids_esistenti = [c["id"] for c in campi_intestazione]
-                        cid = slugify_campo_id(nuova_et, ids_esistenti)
-                        campi_intestazione.append({
-                            "id": cid,
-                            "etichetta": nuova_et.strip(),
-                            "tipo": nuovo_tipo,
-                            "obbligatorio": bool(nuovo_req),
-                            "attivo": bool(nuovo_att),
-                            "placeholder": nuovo_ph.strip(),
-                            "fisso": False,
-                        })
-                        db["campi_intestazione"] = campi_intestazione
-                        salva_db_locale(db)
+                        def aggiungi_campo(d: Dict[str, Any]) -> None:
+                            campi = d["campi_intestazione"]
+                            campi.append({
+                                "id": slugify_campo_id(nuova_et, [c["id"] for c in campi]),
+                                "etichetta": nuova_et.strip(),
+                                "tipo": nuovo_tipo,
+                                "obbligatorio": bool(nuovo_req),
+                                "attivo": bool(nuovo_att),
+                                "placeholder": nuovo_ph.strip(),
+                                "fisso": False,
+                            })
+
+                        modifica_db(aggiungi_campo)
                         st.success(f"Campo '{nuova_et.strip()}' aggiunto.")
                         st.rerun()
 
             st.divider()
-            for idx_c, campo in enumerate(list(campi_intestazione)):
+            for campo in list(campi_intestazione):
+                # La chiave cambia se cambia il campo salvato: niente valori vecchi nei widget.
+                firma = f"{campo['id']}_{hash(json.dumps(campo, sort_keys=True))}"
                 with st.container(border=True):
                     c_et, c_tp, c_att, c_req, c_del = st.columns([2.5, 1.2, 1.0, 1.1, 0.8])
                     et_val = c_et.text_input(
                         f"Etichetta (`{campo['id']}`)",
                         value=campo["etichetta"],
-                        key=f"cfg_et_{campo['id']}",
+                        key=f"cfg_et_{firma}",
                     )
                     tp_val = c_tp.selectbox(
                         "Tipo",
                         TIPI_CAMPO_INTESTAZIONE,
                         index=TIPI_CAMPO_INTESTAZIONE.index(campo.get("tipo", "text")),
-                        key=f"cfg_tp_{campo['id']}",
+                        key=f"cfg_tp_{firma}",
                     )
                     att_val = c_att.checkbox(
                         "Attivo",
                         value=bool(campo.get("attivo", True)),
                         disabled=campo["id"] == "cliente",
-                        key=f"cfg_att_{campo['id']}",
+                        key=f"cfg_att_{firma}",
                     )
                     req_val = c_req.checkbox(
                         "Obblig.",
                         value=bool(campo.get("obbligatorio", False)),
-                        key=f"cfg_req_{campo['id']}",
+                        key=f"cfg_req_{firma}",
                     )
                     if campo["id"] == "cliente":
                         c_del.caption("Base")
-                    elif c_del.button("🗑️", key=f"cfg_del_{campo['id']}", help="Rimuovi campo"):
-                        campi_intestazione.pop(idx_c)
-                        db["campi_intestazione"] = campi_intestazione
-                        salva_db_locale(db)
+                    elif c_del.button("🗑️", key=f"cfg_del_{firma}", help="Rimuovi campo"):
+                        modifica_db(lambda d: d.update(campi_intestazione=[
+                            c for c in d["campi_intestazione"] if c["id"] != campo["id"]
+                        ]))
                         st.rerun()
 
                     ph_val = st.text_input(
                         "Placeholder",
                         value=campo.get("placeholder", ""),
-                        key=f"cfg_ph_{campo['id']}",
+                        key=f"cfg_ph_{firma}",
                     )
 
                     if (
@@ -1784,17 +1861,26 @@ def main() -> None:
                         or bool(req_val) != bool(campo["obbligatorio"])
                         or ph_val.strip() != campo.get("placeholder", "")
                     ):
-                        campo["etichetta"] = et_val.strip() or campo["id"]
-                        campo["tipo"] = tp_val
-                        campo["attivo"] = True if campo["id"] == "cliente" else bool(att_val)
-                        campo["obbligatorio"] = bool(req_val)
-                        campo["placeholder"] = ph_val.strip()
-                        db["campi_intestazione"] = campi_intestazione
-                        salva_db_locale(db)
+                        modifiche_campo = {
+                            "etichetta": et_val.strip() or campo["id"],
+                            "tipo": tp_val,
+                            "attivo": True if campo["id"] == "cliente" else bool(att_val),
+                            "obbligatorio": bool(req_val),
+                            "placeholder": ph_val.strip(),
+                        }
+
+                        def aggiorna_campo(d: Dict[str, Any]) -> None:
+                            for c in d["campi_intestazione"]:
+                                if c["id"] == campo["id"]:
+                                    c.update(modifiche_campo)
+
+                        modifica_db(aggiorna_campo)
+                        st.rerun()
 
             if st.button("↩️ Ripristina campi predefiniti"):
-                db["campi_intestazione"] = json.loads(json.dumps(DEFAULT_CAMPI_INTESTAZIONE))
-                salva_db_locale(db)
+                modifica_db(lambda d: d.update(
+                    campi_intestazione=json.loads(json.dumps(DEFAULT_CAMPI_INTESTAZIONE))
+                ))
                 st.success("Campi predefiniti ripristinati.")
                 st.rerun()
 
@@ -1821,20 +1907,22 @@ def main() -> None:
             st.markdown("#### 3 riquadri dati d'impatto")
             for i in range(3):
                 r1, r2, r3 = st.columns(3)
-                et = r1.text_input(f"Etichetta {i+1}", value=str(impatto_curr[i].get("etichetta", "")), key=f"imp_et_{i}")
-                va = r2.text_input(f"Valore {i+1}", value=str(impatto_curr[i].get("valore", "")), key=f"imp_va_{i}")
-                de = r3.text_input(f"Dettaglio {i+1}", value=str(impatto_curr[i].get("dettaglio", "")), key=f"imp_de_{i}")
+                et = r1.text_input(f"Etichetta {i+1}", value=str(impatto_curr[i].get("etichetta", "")))
+                va = r2.text_input(f"Valore {i+1}", value=str(impatto_curr[i].get("valore", "")))
+                de = r3.text_input(f"Dettaglio {i+1}", value=str(impatto_curr[i].get("dettaglio", "")))
                 nuovi_imp.append({"etichetta": et.strip(), "valore": va.strip(), "dettaglio": de.strip()})
 
             if st.button("💾 Salva Landing Page", type="primary"):
-                b_cfg["occhiello"] = occhiello.strip()
-                b_cfg["titolo_landing"] = titolo_l.strip() or APP_TITLE
-                b_cfg["sottotitolo"] = sottotitolo_l.strip()
-                b_cfg["destinatario"] = destinatario_l.strip()
-                b_cfg["quota_devoluta_pct"] = int(quota_l)
-                b_cfg["descrizione_causa"] = causa_l.strip()
-                b_cfg["dati_impatto"] = nuovi_imp
-                salva_db_locale(db)
+                nuovi_testi = {
+                    "occhiello": occhiello.strip(),
+                    "titolo_landing": titolo_l.strip() or APP_TITLE,
+                    "sottotitolo": sottotitolo_l.strip(),
+                    "destinatario": destinatario_l.strip(),
+                    "quota_devoluta_pct": int(quota_l),
+                    "descrizione_causa": causa_l.strip(),
+                    "dati_impatto": nuovi_imp,
+                }
+                modifica_db(lambda d: d["beneficenza"].update(nuovi_testi))
                 st.success("Landing Page aggiornata.")
                 st.rerun()
 
@@ -1866,11 +1954,13 @@ def main() -> None:
                 if dt_f < dt_i:
                     st.error("La data/ora di fine non può essere precedente all'inizio.")
                 else:
-                    blocco["attivo"] = bool(attivo_blocco)
-                    blocco["inizio"] = dt_i.strftime("%Y-%m-%d %H:%M")
-                    blocco["fine"] = dt_f.strftime("%Y-%m-%d %H:%M")
-                    blocco["messaggio"] = msg_blocco_cfg.strip()
-                    salva_db_locale(db)
+                    nuovo_blocco = {
+                        "attivo": bool(attivo_blocco),
+                        "inizio": dt_i.strftime("%Y-%m-%d %H:%M"),
+                        "fine": dt_f.strftime("%Y-%m-%d %H:%M"),
+                        "messaggio": msg_blocco_cfg.strip(),
+                    }
+                    modifica_db(lambda d: d["blocco_ordini"].update(nuovo_blocco))
                     st.success("Impostazioni di blocco salvate.")
                     st.rerun()
 
@@ -1892,6 +1982,10 @@ def main() -> None:
             g3, g4 = st.columns(2)
             gh["path"] = g3.text_input("Percorso file JSON", value=gh.get("path", DB_FILE))
             gh["branch"] = g4.text_input("Branch", value=gh.get("branch", "main"))
+            impostazioni_gh = {k: gh[k] for k in ("enabled_auto", "owner", "repo", "path", "branch")}
+            salvate = carica_db_locale()["github"]
+            if any(salvate.get(k) != v for k, v in impostazioni_gh.items()):
+                modifica_db(lambda d: d["github"].update(impostazioni_gh))
             st.session_state["github_token_runtime"] = st.text_input(
                 "GitHub Token (solo in memoria per la sessione; consigliato st.secrets)",
                 value=st.session_state.get("github_token_runtime", ""),
@@ -1900,8 +1994,7 @@ def main() -> None:
 
             col_btn, col_info = st.columns([1.4, 2.6])
             if col_btn.button("🔄 Sincronizza JSON su GitHub", use_container_width=True):
-                salva_db_locale(db)
-                ok, msg = push_json_github(db, modalita="manuale")
+                ok, msg = push_json_github(carica_db_locale(), modalita="manuale")
                 if ok:
                     st.success(msg)
                 else:
@@ -1926,23 +2019,28 @@ def main() -> None:
                 file_name=DB_FILE,
                 mime="application/json",
             )
-            uploaded = st.file_uploader("📤 Ripristina da file JSON", type=["json"])
-            if uploaded is not None:
+            seq_import = st.session_state.get("import_seq", 0)
+            uploaded = st.file_uploader("📤 Ripristina da file JSON", type=["json"], key=f"import_json_{seq_import}")
+            if uploaded is not None and st.button("♻️ Sostituisci il database con questo file"):
                 try:
-                    dati_imp = normalizza_db(json.loads(uploaded.read().decode("utf-8")))
-                    st.session_state["db"] = dati_imp
-                    salva_db_locale(dati_imp)
-                    st.success("Database ripristinato da JSON.")
-                    st.rerun()
+                    raw = json.loads(uploaded.getvalue().decode("utf-8"))
+                    if not (isinstance(raw, dict)
+                            and isinstance(raw.get("prodotti"), list)
+                            and isinstance(raw.get("ordini"), list)):
+                        raise ValueError("mancano le liste 'prodotti' e 'ordini'")
+                    salva_db_locale(normalizza_db(raw))
                 except Exception as e:
                     st.error(f"File JSON non valido: {e}")
+                else:
+                    st.session_state["import_seq"] = seq_import + 1
+                    st.success("Database ripristinato da JSON.")
+                    st.rerun()
 
             st.divider()
             nuovo_pin = st.text_input("Cambia PIN Admin", type="password")
             if st.button("Aggiorna PIN"):
                 if len(nuovo_pin.strip()) >= 4:
-                    db["admin_pin"] = nuovo_pin.strip()
-                    salva_db_locale(db)
+                    modifica_db(lambda d: d.update(admin_pin=nuovo_pin.strip()))
                     st.success("PIN aggiornato.")
                 else:
                     st.error("Usa almeno 4 caratteri.")
