@@ -34,6 +34,46 @@ AUTO_SYNC_INTERVAL_SEC = 60  # 1 minuto
 STATI_ORDINE = ["Da preparare", "Pronto", "Consegnato"]
 NAV_OPTIONS = ["🏡 Home", "🧺 Ordina", "🔐 Pannello Admin"]
 CATEGORIE_PRODOTTI = ["Biscotti", "Giardiniere", "Marmellate", "Altro"]
+TIPI_CAMPO_INTESTAZIONE = ["text", "tel", "email", "textarea"]
+
+DEFAULT_CAMPI_INTESTAZIONE: List[Dict[str, Any]] = [
+    {
+        "id": "cliente",
+        "etichetta": "Nome e cognome",
+        "tipo": "text",
+        "obbligatorio": True,
+        "attivo": True,
+        "placeholder": "Es. Giulia Rossi",
+        "fisso": True,
+    },
+    {
+        "id": "telefono",
+        "etichetta": "Telefono",
+        "tipo": "tel",
+        "obbligatorio": True,
+        "attivo": True,
+        "placeholder": "Es. 333 1234567",
+        "fisso": False,
+    },
+    {
+        "id": "indirizzo",
+        "etichetta": "Indirizzo di consegna",
+        "tipo": "text",
+        "obbligatorio": True,
+        "attivo": True,
+        "placeholder": "Via, numero civico, città",
+        "fisso": False,
+    },
+    {
+        "id": "note",
+        "etichetta": "Note",
+        "tipo": "textarea",
+        "obbligatorio": False,
+        "attivo": True,
+        "placeholder": "Preferenze di consegna, citofono, dedica...",
+        "fisso": False,
+    },
+]
 
 DEFAULT_PRODOTTI = [
     {
@@ -388,6 +428,7 @@ def stato_iniziale() -> Dict[str, Any]:
         "admin_pin": DEFAULT_PIN,
         "prodotti": [dict(p) for p in DEFAULT_PRODOTTI],
         "ordini": [],
+        "campi_intestazione": json.loads(json.dumps(DEFAULT_CAMPI_INTESTAZIONE)),
         "beneficenza": json.loads(json.dumps(DEFAULT_BENEFICENZA)),
         "blocco_ordini": {
             "attivo": False,
@@ -404,6 +445,47 @@ def stato_iniziale() -> Dict[str, Any]:
             "branch": "main",
         },
     }
+
+
+def slugify_campo_id(etichetta: str, esistenti: List[str]) -> str:
+    base = re.sub(r"[^a-z0-9]+", "_", (etichetta or "").strip().lower()).strip("_")
+    if not base:
+        base = "campo"
+    if base not in esistenti:
+        return base
+    i = 2
+    while f"{base}_{i}" in esistenti:
+        i += 1
+    return f"{base}_{i}"
+
+
+def normalizza_campi_intestazione(raw_campi: Any) -> List[Dict[str, Any]]:
+    if not isinstance(raw_campi, list) or not raw_campi:
+        return json.loads(json.dumps(DEFAULT_CAMPI_INTESTAZIONE))
+    puliti: List[Dict[str, Any]] = []
+    visti: set[str] = set()
+    for c in raw_campi:
+        if not isinstance(c, dict):
+            continue
+        cid = re.sub(r"[^a-zA-Z0-9_-]+", "_", str(c.get("id") or "").strip().lower()).strip("_")
+        if not cid or cid in visti:
+            continue
+        visti.add(cid)
+        tipo = str(c.get("tipo") or "text").strip().lower()
+        if tipo not in TIPI_CAMPO_INTESTAZIONE:
+            tipo = "text"
+        puliti.append({
+            "id": cid,
+            "etichetta": str(c.get("etichetta") or cid).strip(),
+            "tipo": tipo,
+            "obbligatorio": bool(c.get("obbligatorio", False)),
+            "attivo": True if cid == "cliente" else bool(c.get("attivo", True)),
+            "placeholder": str(c.get("placeholder") or "").strip(),
+            "fisso": cid == "cliente" or bool(c.get("fisso", False)),
+        })
+    if not any(c["id"] == "cliente" for c in puliti):
+        puliti.insert(0, json.loads(json.dumps(DEFAULT_CAMPI_INTESTAZIONE[0])))
+    return puliti
 
 
 def normalizza_stato_ordine(stato: Any) -> str:
@@ -443,6 +525,22 @@ def estrai_voci_ordine(ordine: Dict[str, Any]) -> List[str]:
     return []
 
 
+def formatta_extra_anagrafica(ordine: Dict[str, Any], campi_cfg: List[Dict[str, Any]]) -> str:
+    dati = ordine.get("dati_anagrafici") or {}
+    if not isinstance(dati, dict) or not dati:
+        return ""
+    etichette = {c["id"]: c["etichetta"] for c in campi_cfg}
+    esclusi = {"cliente", "telefono", "indirizzo", "note"}
+    parti: List[str] = []
+    for k, v in dati.items():
+        if k in esclusi:
+            continue
+        val_s = str(v or "").strip()
+        if val_s:
+            parti.append(f"{etichette.get(k, k)}: {val_s}")
+    return " · ".join(parti)
+
+
 def parse_dt_safe(val: str) -> Optional[datetime]:
     val = (val or "").strip()
     if not val:
@@ -480,6 +578,7 @@ def normalizza_db(raw: Any) -> Dict[str, Any]:
     if not isinstance(raw, dict):
         return base
     base["admin_pin"] = str(raw.get("admin_pin") or DEFAULT_PIN)
+    base["campi_intestazione"] = normalizza_campi_intestazione(raw.get("campi_intestazione"))
 
     if isinstance(raw.get("prodotti"), list):
         prods = []
@@ -508,6 +607,7 @@ def normalizza_db(raw: Any) -> Dict[str, Any]:
                 item.setdefault("indirizzo", "")
                 item.setdefault("note", "")
                 item.setdefault("articoli", [])
+                item.setdefault("dati_anagrafici", {})
                 ordini_puliti.append(item)
         base["ordini"] = ordini_puliti
 
@@ -856,7 +956,12 @@ def genera_pdf_rendicontazione(db: Dict[str, Any], righe: List[Dict[str, Any]]) 
     return buf.getvalue()
 
 
-def genera_pdf_ordini(ordini: List[Dict[str, Any]], titolo_filtro: str) -> bytes:
+def genera_pdf_ordini(
+    ordini: List[Dict[str, Any]],
+    titolo_filtro: str,
+    campi_cfg: Optional[List[Dict[str, Any]]] = None,
+) -> bytes:
+    campi_cfg = campi_cfg or DEFAULT_CAMPI_INTESTAZIONE
     buf = io.BytesIO()
     doc = SimpleDocTemplate(buf, pagesize=A4, rightMargin=24, leftMargin=24, topMargin=30, bottomMargin=24)
     styles = getSampleStyleSheet()
@@ -889,7 +994,7 @@ def genera_pdf_ordini(ordini: List[Dict[str, Any]], titolo_filtro: str) -> bytes
         Paragraph("Data", header_style),
         Paragraph("Cliente", header_style),
         Paragraph("Telefono", header_style),
-        Paragraph("Indirizzo", header_style),
+        Paragraph("Indirizzo & Dati", header_style),
         Paragraph("Articoli", header_style),
         Paragraph("Totale", header_style),
         Paragraph("Stato", header_style),
@@ -898,11 +1003,14 @@ def genera_pdf_ordini(ordini: List[Dict[str, Any]], titolo_filtro: str) -> bytes
     for o in ordini:
         voci = estrai_voci_ordine(o)
         articoli_html = "<br/>".join(f"• {html.escape(v)}" for v in voci) if voci else "-"
+        extra = formatta_extra_anagrafica(o, campi_cfg)
+        ind_txt = str(o.get("indirizzo", ""))
+        ind_html = html.escape(ind_txt) + (f"<br/><i>{html.escape(extra)}</i>" if extra else "")
         righe.append([
             Paragraph(html.escape(str(o.get("data", ""))[:16]), cell_style),
             Paragraph(html.escape(str(o.get("cliente", ""))), cell_style),
             Paragraph(html.escape(str(o.get("telefono", ""))), cell_style),
-            Paragraph(html.escape(str(o.get("indirizzo", ""))), cell_style),
+            Paragraph(ind_html, cell_style),
             Paragraph(articoli_html, cell_style),
             Paragraph(f"€ {float(o.get('totale', 0.0)):.2f}", cell_style),
             Paragraph(html.escape(normalizza_stato_ordine(o.get("stato"))), cell_style),
@@ -944,6 +1052,7 @@ def reset_carrello_e_spunte(reset_seq: int) -> None:
     st.session_state["carrello"] = {}
     st.session_state["spunte_ordine"] = {}
     st.session_state["cart_reset_seq"] = reset_seq + 1
+    st.session_state["ordine_reset_seq"] = int(st.session_state.get("ordine_reset_seq", 0)) + 1
 
 
 def main() -> None:
@@ -961,6 +1070,8 @@ def main() -> None:
         st.session_state["spunte_ordine"] = {}
     if "cart_reset_seq" not in st.session_state:
         st.session_state["cart_reset_seq"] = 0
+    if "ordine_reset_seq" not in st.session_state:
+        st.session_state["ordine_reset_seq"] = 0
     if "popup_ordine" not in st.session_state:
         st.session_state["popup_ordine"] = None
     if "pagina_nav" not in st.session_state:
@@ -982,6 +1093,7 @@ def main() -> None:
         popup_ordine_confermato(st.session_state["popup_ordine"])
 
     db: Dict[str, Any] = st.session_state["db"]
+    campi_intestazione: List[Dict[str, Any]] = normalizza_campi_intestazione(db.get("campi_intestazione"))
     ordini_all = db.get("ordini", [])
     totale_raccolto = sum(float(o.get("totale", 0.0)) for o in ordini_all)
     pezzi_totali = sum(int(o.get("quantita_totale", o.get("quantita", 0))) for o in ordini_all)
@@ -1067,13 +1179,39 @@ def main() -> None:
         if ordini_bloccati:
             st.warning(f"⛔ {msg_blocco}")
 
+        ord_seq = int(st.session_state["ordine_reset_seq"])
+        campi_attivi = [c for c in campi_intestazione if bool(c.get("attivo", True))]
+        valori_anagrafica: Dict[str, str] = {}
+
         with st.container(border=True):
             st.subheader("📝 Dati per la consegna (una sola volta per l'ordine)")
-            d1, d2 = st.columns(2)
-            cliente = d1.text_input("Nome e cognome *", key="ordine_cliente", disabled=ordini_bloccati)
-            telefono = d2.text_input("Telefono *", key="ordine_telefono", disabled=ordini_bloccati)
-            indirizzo = st.text_input("Indirizzo di consegna *", key="ordine_indirizzo", disabled=ordini_bloccati)
-            note = st.text_area("Note (opzionale)", height=68, key="ordine_note", disabled=ordini_bloccati)
+            inline_campi = [c for c in campi_attivi if c["tipo"] != "textarea"]
+            area_campi = [c for c in campi_attivi if c["tipo"] == "textarea"]
+
+            for i in range(0, len(inline_campi), 2):
+                row_cols = st.columns(2)
+                for j, campo in enumerate(inline_campi[i:i + 2]):
+                    req_star = " *" if campo.get("obbligatorio") else ""
+                    label = f"{campo['etichetta']}{req_star}"
+                    key = f"ord_campo_{ord_seq}_{campo['id']}"
+                    valori_anagrafica[campo["id"]] = row_cols[j].text_input(
+                        label,
+                        placeholder=campo.get("placeholder", ""),
+                        key=key,
+                        disabled=ordini_bloccati,
+                    )
+
+            for campo in area_campi:
+                req_star = " *" if campo.get("obbligatorio") else ""
+                label = f"{campo['etichetta']}{req_star}"
+                key = f"ord_campo_{ord_seq}_{campo['id']}"
+                valori_anagrafica[campo["id"]] = st.text_area(
+                    label,
+                    height=68,
+                    placeholder=campo.get("placeholder", ""),
+                    key=key,
+                    disabled=ordini_bloccati,
+                )
 
         st.divider()
 
@@ -1221,8 +1359,13 @@ def main() -> None:
                 use_container_width=True,
                 disabled=ordini_bloccati,
             ):
-                if not cliente.strip() or not telefono.strip() or not indirizzo.strip():
-                    st.error("Compila Nome, Telefono e Indirizzo di consegna in testa all'ordine.")
+                campi_mancanti = [
+                    c["etichetta"]
+                    for c in campi_attivi
+                    if bool(c.get("obbligatorio")) and not str(valori_anagrafica.get(c["id"], "")).strip()
+                ]
+                if campi_mancanti:
+                    st.error("Compila i campi obbligatori: " + ", ".join(campi_mancanti) + ".")
                 elif not righe_carrello:
                     st.error("Aggiungi almeno un articolo all'ordine.")
                 else:
@@ -1238,6 +1381,7 @@ def main() -> None:
                             if not bool(prod.get("su_richiesta", False)):
                                 prod["scorte"] = max(0, int(prod["scorte"]) - r["quantita"])
 
+                        dati_puliti = {k: str(v or "").strip() for k, v in valori_anagrafica.items()}
                         articoli_salvati = [
                             {
                                 "prodotto_id": r["id"],
@@ -1252,13 +1396,15 @@ def main() -> None:
                             }
                             for r in righe_carrello
                         ]
+                        cliente_val = dati_puliti.get("cliente", "")
                         nuovo_ordine = {
                             "id": f"ord_{int(time.time() * 1000)}",
                             "data": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-                            "cliente": cliente.strip(),
-                            "telefono": telefono.strip(),
-                            "indirizzo": indirizzo.strip(),
-                            "note": note.strip(),
+                            "cliente": cliente_val,
+                            "telefono": dati_puliti.get("telefono", ""),
+                            "indirizzo": dati_puliti.get("indirizzo", ""),
+                            "note": dati_puliti.get("note", ""),
+                            "dati_anagrafici": dati_puliti,
                             "categorie": sorted({r["categoria"] for r in righe_carrello}),
                             "articoli": articoli_salvati,
                             "quantita_totale": pezzi_carrello,
@@ -1279,7 +1425,7 @@ def main() -> None:
                             for a in articoli_salvati
                         ]
                         st.session_state["popup_ordine"] = {
-                            "cliente": cliente.strip(),
+                            "cliente": cliente_val,
                             "voci": voci_popup,
                             "totale": totale_carrello,
                             "pezzi": pezzi_carrello,
@@ -1307,10 +1453,11 @@ def main() -> None:
             st.session_state["admin_auth"] = False
             st.rerun()
 
-        tab_prod, tab_ord, tab_rend, tab_landing, tab_blocco, tab_sync = st.tabs([
+        tab_prod, tab_ord, tab_rend, tab_campi, tab_landing, tab_blocco, tab_sync = st.tabs([
             "🧺 Prodotti, Foto & Scorte",
             "📋 Lista Ordini & PDF",
             "📊 Rendicontazione",
+            "📝 Campi Ordine",
             "🏡 Landing & Beneficenza",
             "⛔ Blocco Ordini",
             "☁️ JSON & GitHub Sync",
@@ -1465,6 +1612,7 @@ def main() -> None:
                         "Cliente": o.get("cliente", ""),
                         "Telefono": o.get("telefono", ""),
                         "Indirizzo": o.get("indirizzo", ""),
+                        "Altri dati": formatta_extra_anagrafica(o, campi_intestazione),
                         "Articoli": "\n".join(f"• {v}" for v in estrai_voci_ordine(o)),
                         "Totale (€)": float(o.get("totale", 0.0)),
                         "Stato": normalizza_stato_ordine(o.get("stato")),
@@ -1477,14 +1625,14 @@ def main() -> None:
                 d1, d2 = st.columns(2)
                 d1.download_button(
                     "📄 Esporta PDF (filtrata)",
-                    data=genera_pdf_ordini(filtrati_ord, "Filtrata"),
+                    data=genera_pdf_ordini(filtrati_ord, "Filtrata", campi_intestazione),
                     file_name=f"ordini_filtrati_{datetime.now().strftime('%Y%m%d_%H%M')}.pdf",
                     mime="application/pdf",
                     use_container_width=True,
                 )
                 d2.download_button(
                     "📑 Esporta PDF (completa)",
-                    data=genera_pdf_ordini(ordini_all, "Completa"),
+                    data=genera_pdf_ordini(ordini_all, "Completa", campi_intestazione),
                     file_name=f"ordini_completi_{datetime.now().strftime('%Y%m%d_%H%M')}.pdf",
                     mime="application/pdf",
                     use_container_width=True,
@@ -1496,10 +1644,12 @@ def main() -> None:
                     with st.container(border=True):
                         c1, c2, c3 = st.columns([4, 2, 1])
                         voci_md = "\n".join(f"- {v}" for v in estrai_voci_ordine(ord_item))
+                        extra_txt = formatta_extra_anagrafica(ord_item, campi_intestazione)
+                        extra_md = f"\n- *Dati aggiuntivi:* {extra_txt}" if extra_txt else ""
                         c1.markdown(
                             f"**{ord_item.get('cliente', '')}** ({ord_item.get('telefono', '')}) — "
                             f"**€ {float(ord_item.get('totale', 0.0)):.2f}** · *{ord_item.get('indirizzo', '')}*\n"
-                            f"{voci_md}"
+                            f"{voci_md}{extra_md}"
                         )
                         stato_corrente = normalizza_stato_ordine(ord_item.get("stato"))
                         nuovo_stato = c2.selectbox(
@@ -1555,6 +1705,98 @@ def main() -> None:
                 use_container_width=True,
                 hide_index=True,
             )
+
+        with tab_campi:
+            st.markdown("### Campi dell'intestazione / dati anagrafici ordine")
+            st.caption("Aggiungi nuovi campi, modifica le etichette, abilita/disabilita o imposta quali sono obbligatori.")
+
+            with st.form("form_add_campo_int", clear_on_submit=True):
+                ac1, ac2, ac3, ac4 = st.columns([2.4, 1.3, 1.1, 1.2])
+                nuova_et = ac1.text_input("Nuovo campo (es. Email, Citofono)")
+                nuovo_tipo = ac2.selectbox("Tipo", TIPI_CAMPO_INTESTAZIONE)
+                nuovo_req = ac3.checkbox("Obbligatorio", value=False)
+                nuovo_att = ac4.checkbox("Attivo", value=True)
+                nuovo_ph = st.text_input("Testo di aiuto / placeholder (opzionale)")
+                if st.form_submit_button("➕ Aggiungi campo"):
+                    if not nuova_et.strip():
+                        st.error("Inserisci l'etichetta del campo.")
+                    else:
+                        ids_esistenti = [c["id"] for c in campi_intestazione]
+                        cid = slugify_campo_id(nuova_et, ids_esistenti)
+                        campi_intestazione.append({
+                            "id": cid,
+                            "etichetta": nuova_et.strip(),
+                            "tipo": nuovo_tipo,
+                            "obbligatorio": bool(nuovo_req),
+                            "attivo": bool(nuovo_att),
+                            "placeholder": nuovo_ph.strip(),
+                            "fisso": False,
+                        })
+                        db["campi_intestazione"] = campi_intestazione
+                        salva_db_locale(db)
+                        st.success(f"Campo '{nuova_et.strip()}' aggiunto.")
+                        st.rerun()
+
+            st.divider()
+            for idx_c, campo in enumerate(list(campi_intestazione)):
+                with st.container(border=True):
+                    c_et, c_tp, c_att, c_req, c_del = st.columns([2.5, 1.2, 1.0, 1.1, 0.8])
+                    et_val = c_et.text_input(
+                        f"Etichetta (`{campo['id']}`)",
+                        value=campo["etichetta"],
+                        key=f"cfg_et_{campo['id']}",
+                    )
+                    tp_val = c_tp.selectbox(
+                        "Tipo",
+                        TIPI_CAMPO_INTESTAZIONE,
+                        index=TIPI_CAMPO_INTESTAZIONE.index(campo.get("tipo", "text")),
+                        key=f"cfg_tp_{campo['id']}",
+                    )
+                    att_val = c_att.checkbox(
+                        "Attivo",
+                        value=bool(campo.get("attivo", True)),
+                        disabled=campo["id"] == "cliente",
+                        key=f"cfg_att_{campo['id']}",
+                    )
+                    req_val = c_req.checkbox(
+                        "Obblig.",
+                        value=bool(campo.get("obbligatorio", False)),
+                        key=f"cfg_req_{campo['id']}",
+                    )
+                    if campo["id"] == "cliente":
+                        c_del.caption("Base")
+                    elif c_del.button("🗑️", key=f"cfg_del_{campo['id']}", help="Rimuovi campo"):
+                        campi_intestazione.pop(idx_c)
+                        db["campi_intestazione"] = campi_intestazione
+                        salva_db_locale(db)
+                        st.rerun()
+
+                    ph_val = st.text_input(
+                        "Placeholder",
+                        value=campo.get("placeholder", ""),
+                        key=f"cfg_ph_{campo['id']}",
+                    )
+
+                    if (
+                        et_val.strip() != campo["etichetta"]
+                        or tp_val != campo["tipo"]
+                        or bool(att_val) != bool(campo["attivo"])
+                        or bool(req_val) != bool(campo["obbligatorio"])
+                        or ph_val.strip() != campo.get("placeholder", "")
+                    ):
+                        campo["etichetta"] = et_val.strip() or campo["id"]
+                        campo["tipo"] = tp_val
+                        campo["attivo"] = True if campo["id"] == "cliente" else bool(att_val)
+                        campo["obbligatorio"] = bool(req_val)
+                        campo["placeholder"] = ph_val.strip()
+                        db["campi_intestazione"] = campi_intestazione
+                        salva_db_locale(db)
+
+            if st.button("↩️ Ripristina campi predefiniti"):
+                db["campi_intestazione"] = json.loads(json.dumps(DEFAULT_CAMPI_INTESTAZIONE))
+                salva_db_locale(db)
+                st.success("Campi predefiniti ripristinati.")
+                st.rerun()
 
         with tab_landing:
             st.markdown("### Testi e dati della Landing Page")
