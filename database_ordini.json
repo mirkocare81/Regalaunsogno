@@ -34,7 +34,7 @@
       "nome": "Giardiniera della casa",
       "categoria": "Giardiniere",
       "prezzo": 8.0,
-      "scorte": 10,
+      "scorte": 9,
       "attivo": true,
       "foto_path": "product_photos/p3.jpg",
       "su_richiesta": false,
@@ -73,6 +73,33 @@
     }
   ],
   "ordini": [
+    {
+      "id": "ord_1798811023040",
+      "data": "2027-01-01 13:43:43",
+      "cliente": "LUIA VEZZOLA",
+      "telefono": "334259298",
+      "indirizzo": "Via Inga Giovan Battista, 13",
+      "note": "",
+      "categorie": [
+        "Giardiniere"
+      ],
+      "articoli": [
+        {
+          "prodotto_id": "p3",
+          "nome": "Giardiniera della casa",
+          "categoria": "Giardiniere",
+          "prezzo": 8.0,
+          "peso_netto_g": 500,
+          "quantita": 1,
+          "su_richiesta": false,
+          "senza_lattosio": false,
+          "senza_glutine": true
+        }
+      ],
+      "quantita_totale": 1,
+      "totale": 8.0,
+      "stato": "Da preparare"
+    },
     {
       "id": "ord_1798810920264",
       "data": "2027-01-01 13:42:00",
