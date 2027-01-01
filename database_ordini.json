@@ -34,7 +34,7 @@
       "nome": "Giardiniera della casa",
       "categoria": "Giardiniere",
       "prezzo": 8.0,
-      "scorte": 11,
+      "scorte": 10,
       "attivo": true,
       "foto_path": "product_photos/p3.jpg",
       "su_richiesta": false,
@@ -62,7 +62,7 @@
       "nome": "Confettura di fragole",
       "categoria": "Marmellate",
       "prezzo": 6.5,
-      "scorte": 14,
+      "scorte": 12,
       "attivo": true,
       "foto_path": "product_photos/p5.png",
       "su_richiesta": false,
@@ -73,6 +73,68 @@
     }
   ],
   "ordini": [
+    {
+      "id": "ord_1798810567622",
+      "data": "2027-01-01 13:36:07",
+      "cliente": "NOAH",
+      "telefono": "335259298",
+      "indirizzo": "Via Inga Giovan Battista, 15",
+      "note": "",
+      "categorie": [
+        "Biscotti",
+        "Giardiniere",
+        "Marmellate"
+      ],
+      "articoli": [
+        {
+          "prodotto_id": "p1",
+          "nome": "Frollini al burro",
+          "categoria": "Biscotti",
+          "prezzo": 6.0,
+          "peso_netto_g": 250,
+          "quantita": 1,
+          "su_richiesta": true,
+          "senza_lattosio": false,
+          "senza_glutine": false
+        },
+        {
+          "prodotto_id": "p2",
+          "nome": "Cantucci alle mandorle",
+          "categoria": "Biscotti",
+          "prezzo": 7.0,
+          "peso_netto_g": 0,
+          "quantita": 5,
+          "su_richiesta": true,
+          "senza_lattosio": false,
+          "senza_glutine": false
+        },
+        {
+          "prodotto_id": "p3",
+          "nome": "Giardiniera della casa",
+          "categoria": "Giardiniere",
+          "prezzo": 8.0,
+          "peso_netto_g": 500,
+          "quantita": 1,
+          "su_richiesta": false,
+          "senza_lattosio": false,
+          "senza_glutine": false
+        },
+        {
+          "prodotto_id": "p5",
+          "nome": "Confettura di fragole",
+          "categoria": "Marmellate",
+          "prezzo": 6.5,
+          "peso_netto_g": 0,
+          "quantita": 2,
+          "su_richiesta": false,
+          "senza_lattosio": false,
+          "senza_glutine": false
+        }
+      ],
+      "quantita_totale": 9,
+      "totale": 62.0,
+      "stato": "Da preparare"
+    },
     {
       "id": "ord_1798623252145",
       "data": "2026-12-30 09:34:12",
