@@ -126,6 +126,20 @@
       "senza_lattosio": false,
       "senza_glutine": false,
       "foto_path": ""
+    },
+    {
+      "id": "p_1798918588473",
+      "nome": "Confettura di MANGO E PASSIO FRUIT",
+      "categoria": "Marmellate",
+      "prezzo": 3.0,
+      "peso_netto_g": 100,
+      "ingredienti": "",
+      "scorte": 15,
+      "attivo": true,
+      "su_richiesta": false,
+      "senza_lattosio": false,
+      "senza_glutine": false,
+      "foto_path": ""
     }
   ],
   "ordini": [
