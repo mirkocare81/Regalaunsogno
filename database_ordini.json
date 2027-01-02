@@ -16,20 +16,6 @@
       "peso_netto_g": 100
     },
     {
-      "id": "p2",
-      "nome": "Cantucci alle mandorle",
-      "categoria": "Biscotti",
-      "prezzo": 7.0,
-      "scorte": 17,
-      "attivo": true,
-      "foto_path": "product_photos/p2.jpg",
-      "su_richiesta": false,
-      "senza_lattosio": false,
-      "senza_glutine": false,
-      "ingredienti": "",
-      "peso_netto_g": 0
-    },
-    {
       "id": "p3",
       "nome": "Giardiniera della casa",
       "categoria": "Giardiniere",
