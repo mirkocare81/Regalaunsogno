@@ -7,7 +7,7 @@
       "categoria": "Marmellate",
       "prezzo": 3.0,
       "scorte": 0,
-      "attivo": false,
+      "attivo": true,
       "foto_path": "product_photos/p1.jpg",
       "su_richiesta": true,
       "senza_lattosio": false,
