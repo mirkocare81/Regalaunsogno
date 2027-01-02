@@ -112,6 +112,20 @@
       "senza_lattosio": false,
       "senza_glutine": false,
       "foto_path": "product_photos/p_1798912346014.jpg"
+    },
+    {
+      "id": "p_1798918463732",
+      "nome": "Confettura CILIEGIE",
+      "categoria": "Marmellate",
+      "prezzo": 3.0,
+      "peso_netto_g": 100,
+      "ingredienti": "",
+      "scorte": 24,
+      "attivo": true,
+      "su_richiesta": false,
+      "senza_lattosio": false,
+      "senza_glutine": false,
+      "foto_path": ""
     }
   ],
   "ordini": [
