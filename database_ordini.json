@@ -56,6 +56,20 @@
       "senza_lattosio": false,
       "senza_glutine": false,
       "foto_path": ""
+    },
+    {
+      "id": "p_1798911478934",
+      "nome": "Confettura  Pesche e mango",
+      "categoria": "Marmellate",
+      "prezzo": 3.0,
+      "peso_netto_g": 100,
+      "ingredienti": "Prodotte solo con frutta e zucchero. Non sono stati usati addensanti o aromi artificiali",
+      "scorte": 31,
+      "attivo": true,
+      "su_richiesta": false,
+      "senza_lattosio": false,
+      "senza_glutine": false,
+      "foto_path": ""
     }
   ],
   "ordini": [
