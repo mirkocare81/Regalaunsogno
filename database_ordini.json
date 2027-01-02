@@ -17,7 +17,7 @@
     },
     {
       "id": "p4",
-      "nome": "Marmellata di fragola",
+      "nome": "Confettura di fragola",
       "categoria": "Marmellate",
       "prezzo": 3.0,
       "scorte": 15,
@@ -42,6 +42,20 @@
       "senza_glutine": false,
       "ingredienti": "Prodotte solo con frutta e zucchero. Non sono stati usati addensanti o aromi artificiali",
       "peso_netto_g": 100
+    },
+    {
+      "id": "p_1798911390084",
+      "nome": "confettura di pesche",
+      "categoria": "Marmellate",
+      "prezzo": 3.0,
+      "peso_netto_g": 100,
+      "ingredienti": "Prodotte solo con frutta e zucchero. Non sono stati usati addensanti o aromi artificiali",
+      "scorte": 22,
+      "attivo": true,
+      "su_richiesta": false,
+      "senza_lattosio": false,
+      "senza_glutine": false,
+      "foto_path": ""
     }
   ],
   "ordini": [
