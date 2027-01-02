@@ -98,6 +98,20 @@
       "senza_lattosio": false,
       "senza_glutine": false,
       "foto_path": ""
+    },
+    {
+      "id": "p_1798912346014",
+      "nome": "Giardiniera",
+      "categoria": "Giardiniere",
+      "prezzo": 6.0,
+      "peso_netto_g": 350,
+      "ingredienti": "Verdure miste",
+      "scorte": 50,
+      "attivo": true,
+      "su_richiesta": false,
+      "senza_lattosio": false,
+      "senza_glutine": false,
+      "foto_path": "product_photos/p_1798912346014.jpg"
     }
   ],
   "ordini": [
