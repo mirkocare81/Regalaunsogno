@@ -31,7 +31,7 @@
     },
     {
       "id": "p5",
-      "nome": "Confettura di melograno",
+      "nome": "Confettura di MELOGRANO",
       "categoria": "Marmellate",
       "prezzo": 3.0,
       "scorte": 8,
@@ -45,7 +45,7 @@
     },
     {
       "id": "p_1798911390084",
-      "nome": "confettura di pesche",
+      "nome": "confettura di PESCHE",
       "categoria": "Marmellate",
       "prezzo": 3.0,
       "peso_netto_g": 100,
@@ -59,7 +59,7 @@
     },
     {
       "id": "p_1798911478934",
-      "nome": "Confettura  Pesche e mango",
+      "nome": "Confettura  PESCHE E MANGO",
       "categoria": "Marmellate",
       "prezzo": 3.0,
       "peso_netto_g": 100,
