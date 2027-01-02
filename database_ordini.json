@@ -19,15 +19,15 @@
       "id": "p3",
       "nome": "Giardiniera",
       "categoria": "Giardiniere",
-      "prezzo": 8.0,
-      "scorte": 7,
+      "prezzo": 6.0,
+      "scorte": 0,
       "attivo": true,
       "foto_path": "product_photos/p3.jpg",
       "su_richiesta": false,
       "senza_lattosio": false,
       "senza_glutine": false,
-      "ingredienti": "",
-      "peso_netto_g": 500
+      "ingredienti": "Verdure miste",
+      "peso_netto_g": 350
     },
     {
       "id": "p4",
