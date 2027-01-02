@@ -45,17 +45,17 @@
     },
     {
       "id": "p5",
-      "nome": "Confettura di fragole",
+      "nome": "Confettura di melograno",
       "categoria": "Marmellate",
-      "prezzo": 6.5,
+      "prezzo": 3.0,
       "scorte": 8,
       "attivo": true,
       "foto_path": "product_photos/p5.png",
       "su_richiesta": false,
       "senza_lattosio": false,
       "senza_glutine": false,
-      "ingredienti": "",
-      "peso_netto_g": 0
+      "ingredienti": "Prodotte solo con frutta e zucchero. Non sono stati usati addensanti o aromi artificiali",
+      "peso_netto_g": 100
     }
   ],
   "ordini": [
