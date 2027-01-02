@@ -10,7 +10,7 @@
       "attivo": true,
       "foto_path": "product_photos/p1.jpg",
       "su_richiesta": true,
-      "senza_lattosio": true,
+      "senza_lattosio": false,
       "senza_glutine": false,
       "ingredienti": "Farina 00 - Burro - Zucchero - Uova - Vaniglia - Sale",
       "peso_netto_g": 250
@@ -23,8 +23,8 @@
       "scorte": 17,
       "attivo": true,
       "foto_path": "product_photos/p2.jpg",
-      "su_richiesta": true,
-      "senza_lattosio": true,
+      "su_richiesta": false,
+      "senza_lattosio": false,
       "senza_glutine": false,
       "ingredienti": "",
       "peso_netto_g": 0
