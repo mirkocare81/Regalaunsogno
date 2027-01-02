@@ -56,20 +56,6 @@
       "senza_glutine": false,
       "ingredienti": "",
       "peso_netto_g": 0
-    },
-    {
-      "id": "p_1798811545860",
-      "nome": "CIUFFI CIOCCOLato",
-      "categoria": "Biscotti",
-      "prezzo": 10.0,
-      "peso_netto_g": 250,
-      "ingredienti": "sdgfsdgadsgadfg",
-      "scorte": 14,
-      "attivo": true,
-      "su_richiesta": false,
-      "senza_lattosio": false,
-      "senza_glutine": false,
-      "foto_path": "product_photos/p_1798811545860.jpg"
     }
   ],
   "ordini": [
