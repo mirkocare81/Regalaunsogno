@@ -9,7 +9,7 @@
       "scorte": 26,
       "attivo": true,
       "foto_path": "product_photos/p1.jpg",
-      "su_richiesta": false,
+      "su_richiesta": true,
       "senza_lattosio": false,
       "senza_glutine": false,
       "ingredienti": "Prodotte solo con frutta e zucchero. Non sono stati usati addensanti o aromi artificiali",
