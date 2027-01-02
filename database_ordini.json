@@ -48,7 +48,7 @@
       "nome": "Confettura di fragole",
       "categoria": "Marmellate",
       "prezzo": 6.5,
-      "scorte": 11,
+      "scorte": 8,
       "attivo": true,
       "foto_path": "product_photos/p5.png",
       "su_richiesta": false,
@@ -59,6 +59,40 @@
     }
   ],
   "ordini": [
+    {
+      "id": "ord_1798905515054",
+      "data": "2027-01-02 15:58:35",
+      "cliente": "Ff",
+      "telefono": "1555444",
+      "indirizzo": "Ffghhh",
+      "note": "",
+      "dati_anagrafici": {
+        "cliente": "Ff",
+        "telefono": "1555444",
+        "indirizzo": "Ffghhh",
+        "note": ""
+      },
+      "categorie": [
+        "Marmellate"
+      ],
+      "articoli": [
+        {
+          "prodotto_id": "p5",
+          "nome": "Confettura di fragole",
+          "categoria": "Marmellate",
+          "prezzo": 6.5,
+          "peso_netto_g": 0,
+          "ingredienti": "",
+          "quantita": 3,
+          "su_richiesta": false,
+          "senza_lattosio": false,
+          "senza_glutine": false
+        }
+      ],
+      "quantita_totale": 3,
+      "totale": 19.5,
+      "stato": "Da preparare"
+    },
     {
       "id": "ord_1798905221683",
       "data": "2027-01-02 15:53:41",
