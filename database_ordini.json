@@ -4,16 +4,16 @@
     {
       "id": "p1",
       "nome": "Confetture vari gusti (vedi dettaglio ultima pagina)",
-      "categoria": "Biscotti",
-      "prezzo": 6.0,
+      "categoria": "Marmellate",
+      "prezzo": 3.0,
       "scorte": 26,
       "attivo": true,
       "foto_path": "product_photos/p1.jpg",
       "su_richiesta": false,
       "senza_lattosio": false,
       "senza_glutine": false,
-      "ingredienti": "Farina 00 - Burro - Zucchero - Uova - Vaniglia - Sale",
-      "peso_netto_g": 250
+      "ingredienti": "Prodotte solo con frutta e zucchero. Non sono stati usati addensanti o aromi artificiali",
+      "peso_netto_g": 100
     },
     {
       "id": "p2",
