@@ -23,7 +23,7 @@
       "scorte": 0,
       "attivo": true,
       "foto_path": "product_photos/p3.jpg",
-      "su_richiesta": false,
+      "su_richiesta": true,
       "senza_lattosio": false,
       "senza_glutine": false,
       "ingredienti": "Ingredienti: carote, cipolle, sedano, finocchio cavolfiore, peperoni, taccole, cetrioli) in quantità variabile, aceto, vino bianco, olio EVO, zucchero, pepe, semi di senape, alloro, sale \n                 durata 6 mesi        Dopo apertura conservare in frigo          PH  3,5",
